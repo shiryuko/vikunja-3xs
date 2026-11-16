@@ -439,6 +439,15 @@
 					v-if="canWrite || isModal"
 					class="column is-one-third action-buttons d-print-none"
 				>
+					<FancyCheckbox
+						class="task-view__fixed"
+						is-block
+						:model-value="task.is_fixed ?? false"
+						:disabled="taskBusy || !canWrite"
+						@update:modelValue="setFixed"
+					>
+						{{ $t('task.attributes.fixed') }}
+					</FancyCheckbox>
 					<template v-if="canWrite">
 						<XButton
 							v-shortcut="SHORTCUTS.taskDetail.done"
@@ -677,6 +686,7 @@ import ColorPicker from '@/components/input/ColorPicker.vue'
 import Comments from '@/components/tasks/partials/Comments.vue'
 import CreatedUpdated from '@/components/tasks/partials/CreatedUpdated.vue'
 import Datepicker from '@/components/input/Datepicker.vue'
+import FancyCheckbox from '@/components/input/FancyCheckbox.vue'
 import Description from '@/components/tasks/partials/Description.vue'
 import EditAssignees from '@/components/tasks/partials/EditAssignees.vue'
 import EditLabels from '@/components/tasks/partials/EditLabels.vue'
@@ -767,7 +777,7 @@ const task = ref(createTaskDraft())
 
 // Only fields edited here stay local; the rest follows the cache.
 function followServerFields(loaded: ITask) {
-	const {priority, percent_done, due_date, start_date, end_date, reminders, repeat_after, repeat_mode} = task.value
+	const {priority, percent_done, due_date, start_date, end_date, reminders, repeat_after, repeat_mode, is_fixed} = task.value
 	task.value = {
 		...createTaskDraft(klona(loaded)),
 		priority,
@@ -778,6 +788,7 @@ function followServerFields(loaded: ITask) {
 		reminders,
 		repeat_after,
 		repeat_mode,
+		is_fixed,
 	}
 }
 
@@ -1172,6 +1183,14 @@ async function deleteTask() {
 	router.push({name: 'project.index', params: {projectId: task.value.project_id}})
 }
 
+function setFixed(isFixed: boolean) {
+	if (task.value.is_fixed === isFixed) {
+		return
+	}
+	task.value.is_fixed = isFixed
+	saveTask()
+}
+
 async function toggleTaskDone() {
 	const newTask = {
 		...task.value,
@@ -1269,6 +1288,10 @@ function setRelatedTasksActive() {
 	@media screen and (min-width: $desktop) {
 		padding-block-end: 1rem;
 	}
+}
+
+.task-view__fixed {
+	margin-block-end: .75rem;
 }
 
 .task-view {

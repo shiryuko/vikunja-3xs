@@ -1166,6 +1166,7 @@
       "done": "Done",
       "dueDate": "Due Date",
       "endDate": "End Date",
+      "fixed": "Fixed task",
       "labels": "Labels",
       "percentDone": "Progress",
       "priority": "Priority",

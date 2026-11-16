@@ -12,6 +12,7 @@ export function createTaskDraft(data: Partial<Task> = {}) {
 		id: data.id ?? 0,
 		description: data.description ?? '',
 		done: data.done ?? false,
+		is_fixed: data.is_fixed ?? false,
 		priority: data.priority ?? 0,
 		labels: data.labels ?? [],
 		assignees: data.assignees ?? [],

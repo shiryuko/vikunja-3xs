@@ -6,6 +6,7 @@ export type WeekTaskSource = {
 	title: string,
 	start_date?: string | null,
 	end_date?: string | null,
+	is_fixed?: boolean,
 	assignees?: Array<{id?: number} | null> | null,
 }
 
@@ -16,12 +17,14 @@ export type WeekBarCell = {
 	task: {
 		id: number,
 		title: string,
+		isFixed: boolean,
 	} | null,
 }
 
 type PlacedTask = {
 	id: number,
 	title: string,
+	isFixed: boolean,
 	startIndex: number,
 	endIndex: number,
 }
@@ -70,6 +73,7 @@ function placedTasks(days: Date[], tasks: WeekTaskSource[], assigneeId: number):
 		return [{
 			id: task.id,
 			title: task.title,
+			isFixed: task.is_fixed ?? false,
 			startIndex,
 			endIndex,
 		}]
@@ -106,7 +110,7 @@ export function weekBarCells(days: Date[], tasks: WeekTaskSource[], assigneeId: 
 			key: `task-${task.id}`,
 			colspan: task.endIndex - start + 1,
 			startsOn: start,
-			task: {id: task.id, title: task.title},
+			task: {id: task.id, title: task.title, isFixed: task.isFixed},
 		})
 		cursor = task.endIndex + 1
 	}

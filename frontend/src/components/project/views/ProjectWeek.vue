@@ -67,6 +67,7 @@
 											v-if="cell.task"
 											type="button"
 											class="project-week__task"
+											:class="{'project-week__task--fixed': cell.task.isFixed}"
 											:title="cell.task.title"
 											@click="openTask(cell.task.id)"
 										>
@@ -272,5 +273,10 @@ function coversToday(cell: WeekBarCell, days: WeekDay[]) {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	cursor: pointer;
+
+	// --grey-* flips in dark mode; --black-ter stays dark gray in both themes.
+	&--fixed {
+		background: var(--black-ter);
+	}
 }
 </style>

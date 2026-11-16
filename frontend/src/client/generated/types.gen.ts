@@ -2165,6 +2165,10 @@ export type Task = {
      */
     is_favorite?: boolean;
     /**
+     * Whether the task is fixed. Always stored; false until the user checks it.
+     */
+    is_fixed?: boolean;
+    /**
      * Whether the task is unread for the requesting user. Only present when requested via the is_unread expand option.
      */
     readonly is_unread?: boolean;
@@ -2497,6 +2501,10 @@ export type TaskReadOneBody = {
      * Whether the requesting user has favorited this task. Per-user, so it differs between callers.
      */
     is_favorite?: boolean;
+    /**
+     * Whether the task is fixed. Always stored; false until the user checks it.
+     */
+    is_fixed?: boolean;
     /**
      * Whether the task is unread for the requesting user. Only present when requested via the is_unread expand option.
      */
@@ -4463,6 +4471,10 @@ export type TaskWritable = {
      */
     is_favorite?: boolean;
     /**
+     * Whether the task is fixed. Always stored; false until the user checks it.
+     */
+    is_fixed?: boolean;
+    /**
      * How far the task is from done, between 0 and 1.
      */
     percent_done?: number;
@@ -4563,6 +4575,10 @@ export type TaskReadOneBodyWritable = {
      * Whether the requesting user has favorited this task. Per-user, so it differs between callers.
      */
     is_favorite?: boolean;
+    /**
+     * Whether the task is fixed. Always stored; false until the user checks it.
+     */
+    is_fixed?: boolean;
     /**
      * How far the task is from done, between 0 and 1.
      */

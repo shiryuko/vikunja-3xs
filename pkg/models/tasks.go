@@ -103,6 +103,8 @@ type Task struct {
 	StartDate time.Time `xorm:"DATETIME INDEX null 'start_date'" json:"start_date" query:"-"`
 	// When this task ends.
 	EndDate time.Time `xorm:"DATETIME INDEX null 'end_date'" json:"end_date" query:"-"`
+	// Whether the task is fixed. Always stored; false until the user checks it.
+	IsFixed bool `xorm:"not null default false" json:"is_fixed" doc:"Whether the task is fixed. Always stored; false until the user checks it."`
 	// An array of users who are assigned to this task
 	Assignees []*user.User `xorm:"-" json:"assignees" readOnly:"true" doc:"The users assigned to this task. Read-only here; use the task-assignee endpoints to change assignments."`
 	// An array of labels which are associated with this task. This property is read-only, you must use the separate endpoint to add labels to a task.
@@ -1325,6 +1327,7 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) (e
 		"priority",
 		"start_date",
 		"end_date",
+		"is_fixed",
 		"hex_color",
 		"percent_done",
 		"project_id",
@@ -1374,6 +1377,9 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) (e
 		}
 		if !fieldSet["end_date"] {
 			t.EndDate = ot.EndDate
+		}
+		if !fieldSet["is_fixed"] {
+			t.IsFixed = ot.IsFixed
 		}
 		if !fieldSet["hex_color"] {
 			t.HexColor = ot.HexColor
@@ -1627,6 +1633,10 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) (e
 	// End date
 	if t.EndDate.IsZero() {
 		ot.EndDate = time.Time{}
+	}
+	// Fixed tasks use a bool zero value, which mergo will not override.
+	if !t.IsFixed {
+		ot.IsFixed = false
 	}
 	// Color
 	if t.HexColor == "" {

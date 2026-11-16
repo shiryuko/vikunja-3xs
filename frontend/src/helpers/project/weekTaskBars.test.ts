@@ -123,4 +123,28 @@ describe('weekBarCells', () => {
 		expect(labels(1, tasks)[5]).toEqual({title: 'shared', colspan: 2})
 		expect(labels(2, tasks)[5]).toEqual({title: 'shared', colspan: 2})
 	})
+
+	it('keeps is_fixed on the bar and defaults a missing flag to false', () => {
+		const tasks = [
+			task({
+				id: 9,
+				title: 'fixed',
+				is_fixed: true,
+				start_date: at(2026, 9, 19, 9),
+				end_date: at(2026, 9, 19, 18),
+				assignees: [{id: 1}],
+			}),
+			task({
+				id: 10,
+				title: 'open',
+				start_date: at(2026, 9, 20, 9),
+				end_date: at(2026, 9, 20, 18),
+				assignees: [{id: 1}],
+			}),
+		]
+
+		const cells = weekBarCells(days, tasks, 1)
+		expect(cells[0].task).toMatchObject({title: 'fixed', isFixed: true})
+		expect(cells[1].task).toMatchObject({title: 'open', isFixed: false})
+	})
 })

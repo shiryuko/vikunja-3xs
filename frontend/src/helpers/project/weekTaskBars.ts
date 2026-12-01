@@ -1,4 +1,4 @@
-import {parseDateOrNull} from '@/helpers/parseDateOrNull'
+import {taskDayRange} from '@/helpers/project/taskSchedule'
 import {isSameDay, startOfDay} from '@/helpers/time/dateMath'
 
 export type WeekTaskSource = {
@@ -29,20 +29,6 @@ type PlacedTask = {
 	endIndex: number,
 }
 
-function dayRange(task: WeekTaskSource): {start: Date, end: Date} | null {
-	const start = parseDateOrNull(task.start_date)
-	const end = parseDateOrNull(task.end_date)
-	if (!start && !end) {
-		return null
-	}
-
-	const from = startOfDay(start ?? end!)
-	const to = startOfDay(end ?? start!)
-	return from.getTime() <= to.getTime()
-		? {start: from, end: to}
-		: {start: to, end: from}
-}
-
 function indexOfDay(days: Date[], date: Date): number {
 	return days.findIndex(day => isSameDay(day, date))
 }
@@ -53,7 +39,7 @@ function placedTasks(days: Date[], tasks: WeekTaskSource[], assigneeId: number):
 
 	return tasks.flatMap(task => {
 		const assigned = task.assignees?.some(user => user?.id === assigneeId) ?? false
-		const range = dayRange(task)
+		const range = taskDayRange(task)
 		if (!assigned || !range) {
 			return []
 		}

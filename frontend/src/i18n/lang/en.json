@@ -1086,6 +1086,15 @@
     "readOnlyCheckbox": "You only have read access to this task and cannot mark it as done.",
     "movedToProject": "The task was moved to {project}.",
     "undo": "Undo",
+    "reschedule": {
+      "title": "Overlapping tasks",
+      "warning": "Overlapping tasks. They will be reorganized automatically.",
+      "hint": "This is how the tasks will be moved. Nothing is saved until you confirm, and fixed tasks keep their dates.",
+      "current": "Current dates",
+      "new": "New dates",
+      "success": "The tasks were reorganized.",
+      "fixedOverlap": "The fixed task overlaps with another task."
+    },
     "checklistTotal": "{checked} of {total} tasks",
     "checklistAllDone": "{total} tasks",
     "show": {

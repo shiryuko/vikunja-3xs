@@ -35,6 +35,12 @@ const sdk = vi.hoisted(() => ({
 	tasksPositionUpdate: vi.fn(),
 }))
 vi.mock('@/client/generated', () => sdk)
+const reschedule = vi.hoisted(() => ({
+	assertAssigneeFits: vi.fn(),
+	assertFixedTaskFits: vi.fn(),
+	detectTaskOverlaps: vi.fn(),
+}))
+vi.mock('./taskReschedule', () => reschedule)
 vi.mock('@/message', () => ({
 	error: vi.fn(),
 	success: vi.fn(),
@@ -117,6 +123,51 @@ describe('task mutations', () => {
 			body: [{op: 'add', path: '/title', value: 'new'}],
 		})
 		expect(client.getQueryData<Task>(taskKeys.detail(1))?.title).toBe('new')
+	})
+
+	it('does not send the write when the fixed task guard refuses it', async () => {
+		const client = new QueryClient()
+		reschedule.assertFixedTaskFits.mockRejectedValue(new Error('overlap'))
+		await expect(client.getMutationCache()
+			.build(client, updateTaskMutationOptions())
+			.execute({id: 1, is_fixed: true})).rejects.toThrow('overlap')
+		expect(sdk.patchTasksRead).not.toHaveBeenCalled()
+	})
+
+	it.each([false, true])('looks for overlaps only after a write moved the task to other days (optimistic: %s)', async optimistic => {
+		const client = new QueryClient()
+		const stored = {id: 1, project_id: 3, start_date: '2026-11-26T10:00:00Z', end_date: '2026-11-27T10:00:00Z'}
+		const moved = {...stored, end_date: '2026-11-29T10:00:00Z', assignees: [{id: 2}]}
+		client.setQueryData(taskKeys.detail(1), stored)
+
+		sdk.patchTasksRead.mockResolvedValue({data: {...stored, title: 'renamed', assignees: [{id: 2}]}})
+		await client.getMutationCache()
+			.build(client, updateTaskMutationOptions(optimistic))
+			.execute({...stored, title: 'renamed'})
+		expect(reschedule.detectTaskOverlaps).not.toHaveBeenCalled()
+
+		sdk.patchTasksRead.mockResolvedValue({data: moved})
+		await client.getMutationCache()
+			.build(client, updateTaskMutationOptions(optimistic))
+			.execute(moved)
+		expect(reschedule.detectTaskOverlaps).toHaveBeenCalledExactlyOnceWith(3)
+	})
+
+	it('re-checks the project after assigning a user, unless the guard refuses the assignment', async () => {
+		const client = new QueryClient()
+		reschedule.assertAssigneeFits.mockResolvedValue(3)
+		sdk.taskAssigneesCreate.mockResolvedValue({data: {user_id: 2}})
+		await client.getMutationCache()
+			.build(client, addTaskAssigneeMutationOptions())
+			.execute({taskId: 1, user: {id: 2}})
+		expect(reschedule.assertAssigneeFits).toHaveBeenCalledWith(1, 2)
+		expect(reschedule.detectTaskOverlaps).toHaveBeenCalledExactlyOnceWith(3)
+
+		reschedule.assertAssigneeFits.mockRejectedValue(new Error('overlap'))
+		await expect(client.getMutationCache()
+			.build(client, addTaskAssigneeMutationOptions())
+			.execute({taskId: 1, user: {id: 2}})).rejects.toThrow('overlap')
+		expect(sdk.taskAssigneesCreate).toHaveBeenCalledOnce()
 	})
 
 	it('addresses the delete endpoint by task id', async () => {

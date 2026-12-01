@@ -11,6 +11,7 @@ const sdk = vi.hoisted(() => ({
 	labelsCreate: vi.fn(),
 	taskLabelsCreate: vi.fn(),
 	taskAssigneesCreate: vi.fn(),
+	tasksRead: vi.fn(),
 	projectsUsersSearch: vi.fn(),
 	projectsList: vi.fn(),
 }))
@@ -48,6 +49,8 @@ describe('useQuickAddTask', () => {
 		sdk.projectsUsersSearch.mockResolvedValue({data: {items: []}})
 		sdk.projectsList.mockResolvedValue({data: {items: [], total_pages: 1}})
 		sdk.taskAssigneesCreate.mockResolvedValue({data: {}})
+		// Assigning a user first reads the task to see whether it is fixed and has dates.
+		sdk.tasksRead.mockResolvedValue({data: {id: 7, project_id: 1}})
 	})
 
 	it('strips a matched assignee from the created title', async () => {

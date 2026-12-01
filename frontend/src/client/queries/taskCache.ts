@@ -56,6 +56,18 @@ function containsTask(tasks: readonly Task[], id: number): boolean {
 		|| Object.values(task.related_tasks ?? {}).some(children => containsTask(children ?? [], id)))
 }
 
+// Top-level cached copy of task `id`, wherever a mounted view happens to hold one.
+export function findCachedTask(client: QueryClient, id: number): TaskResponse | undefined {
+	const candidates = [
+		...client.getQueriesData<TaskResponse>({queryKey: taskKeys.details}).map(([, task]) => task),
+		...client.getQueriesData<TaskResponse[]>({queryKey: taskKeys.allLists}).flatMap(([, tasks]) => tasks ?? []),
+		...client.getQueriesData<PaginatedTaskResponse>({queryKey: taskKeys.lists}).flatMap(([, list]) => list?.items ?? []),
+		...client.getQueriesData<BoardData>({queryKey: kanbanKeys.all})
+			.flatMap(([, board]) => board?.buckets.flatMap(bucket => bucket.tasks) ?? []),
+	]
+	return candidates.find(task => task?.id === id)
+}
+
 export function taskQueryKeys(client: QueryClient, id: number): QueryKey[] {
 	return [
 		...client.getQueriesData<TaskResponse>({queryKey: taskKeys.details})

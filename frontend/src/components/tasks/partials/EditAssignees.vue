@@ -99,6 +99,10 @@ async function addAssignee(user: UserWithId) {
 		await addAssigneeMutation.mutateAsync({user: user, taskId: props.taskId})
 		emit('update:modelValue', assignees.value)
 		success({message: t('task.assignee.assignSuccess')})
+	} catch (cause) {
+		// The select already shows the user; drop them again when the assignment was refused.
+		assignees.value = withIds(props.modelValue ?? [])
+		throw cause
 	} finally {
 		nextTick(() => isAdding = false)
 	}

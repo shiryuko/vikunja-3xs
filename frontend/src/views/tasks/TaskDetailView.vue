@@ -718,6 +718,7 @@ import {
 	useDuplicateTaskMutation,
 	useMarkTaskReadMutation,
 } from '@/client/queries/taskMutations'
+import {appliedReschedule} from '@/client/queries/taskReschedule'
 import {useProjects} from '@/composables/useProjects'
 import {useAuthStore} from '@/stores/auth'
 import {useBaseStore} from '@/stores/base'
@@ -1183,13 +1184,28 @@ async function deleteTask() {
 	router.push({name: 'project.index', params: {projectId: task.value.project_id}})
 }
 
-function setFixed(isFixed: boolean) {
+async function setFixed(isFixed: boolean) {
 	if (task.value.is_fixed === isFixed) {
 		return
 	}
 	task.value.is_fixed = isFixed
-	saveTask()
+	try {
+		await saveTask()
+	} catch {
+		// The mutation already reported why; a fixed task that overlaps is refused, so untick it again.
+		task.value.is_fixed = !isFixed
+	}
 }
+
+// The dates are edited here and stay local, so a confirmed reorganization has to be copied in by hand.
+watch(appliedReschedule, moved => {
+	const own = moved.find(item => item.id === task.value.id)
+	if (!own) {
+		return
+	}
+	task.value.start_date = own.start_date ?? task.value.start_date
+	task.value.end_date = own.end_date ?? task.value.end_date
+})
 
 async function toggleTaskDone() {
 	const newTask = {

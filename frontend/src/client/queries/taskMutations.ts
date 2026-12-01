@@ -28,7 +28,9 @@ import {assertClientRequestContext, captureClientRequestContext} from '@/client/
 import {contextMutationOptions} from './contextMutation'
 import {normalizeTask, taskKeys, type PaginatedTaskResponse, type TaskResponse} from './tasks'
 import {bucketKeys, kanbanKeys, normalizeBucket, type BoardData} from './kanban'
+import {assertAssigneeFits, assertFixedTaskFits, detectTaskOverlaps} from './taskReschedule'
 import {
+	findCachedTask,
 	invalidateTaskMembership,
 	mapTaskEverywhere,
 	removeTaskEverywhere,
@@ -38,9 +40,15 @@ import {
 import {getCachedProject, projectKeys} from './projects'
 import {colorFromHex} from '@/helpers/color/colorFromHex'
 import {getDefaultBucketId, moveTaskToBucket} from '@/helpers/task'
+import {scheduleChanged, taskDayRange} from '@/helpers/project/taskSchedule'
 import {translatedError} from '@/message'
 
 const API_ZERO_DATE = '0001-01-01T00:00:00Z'
+
+// A response without the assignee list says nothing, so only a list that is there and empty rules overlaps out.
+function hasAssignees(task: Task): boolean {
+	return (task.assignees?.length ?? 1) > 0
+}
 
 const writableFields = [
 	'title',
@@ -181,17 +189,27 @@ export function createTaskMutationOptions() {
 
 export function updateTaskMutationOptions(optimistic = false) {
 	return contextMutationOptions({
-		mutationFn: async (task: Task & Required<Pick<Task, 'id'>>) => (await patchTasksRead({
-			path: {task: task.id},
-			body: taskPatchBody(task),
-		})).data,
+		mutationFn: async (task: Task & Required<Pick<Task, 'id'>>) => {
+			await assertFixedTaskFits(task)
+			return (await patchTasksRead({
+				path: {task: task.id},
+				body: taskPatchBody(task),
+			})).data
+		},
 		optimistic: optimistic ? {
 			queryKeys: ({id}, client) => taskQueryKeys(client, id),
-			update: (task, client) => replaceTaskEverywhere(client, task),
+			// Hand the copy from before the optimistic write on, so onSuccess can tell what changed.
+			update: (task, client) => {
+				const previous = findCachedTask(client, task.id)
+				replaceTaskEverywhere(client, task)
+				return previous
+			},
 		} : undefined,
-		onSuccess: (task, input, client) => {
+		onSuccess: (task, input, client, optimisticPrevious) => {
+			const previous = optimisticPrevious ?? findCachedTask(client, input.id)
 			replaceTaskEverywhere(client, task)
 			reconcileDoneBuckets(client, normalizeTask({...task, id: input.id}))
+			if (scheduleChanged(previous, task) && hasAssignees(task)) void detectTaskOverlaps(task.project_id)
 		},
 		onSettled: ({id}, client) => invalidateTaskMembership(client, id),
 	})
@@ -248,7 +266,11 @@ export function bulkCreateTasksMutationOptions() {
 export function duplicateTaskMutationOptions() {
 	return contextMutationOptions({
 		mutationFn: async (id: number) => (await tasksDuplicate({path: {task: id}})).data.duplicated_task!,
-		onSuccess: (task, _id, client) => insertTaskIntoBoards(client, task),
+		onSuccess: (task, _id, client) => {
+			insertTaskIntoBoards(client, task)
+			// A copy keeps the dates and assignees of its original, so it starts out on the same days.
+			if (taskDayRange(task) && hasAssignees(task)) void detectTaskOverlaps(task.project_id)
+		},
 		onSettled: (_id, client) => invalidateTaskMembership(client, undefined, 'active'),
 	})
 }
@@ -285,8 +307,12 @@ export function markTaskReadMutationOptions() {
 type AssigneeInput = {taskId: number, user: User & Required<Pick<User, 'id'>>}
 export function addTaskAssigneeMutationOptions() {
 	return contextMutationOptions({
-		mutationFn: async ({taskId, user}: AssigneeInput) =>
-			(await taskAssigneesCreate({path: {task: taskId}, body: {user_id: user.id}})).data,
+		mutationFn: async ({taskId, user}: AssigneeInput) => {
+			const project = await assertAssigneeFits(taskId, user.id)
+			const {data} = await taskAssigneesCreate({path: {task: taskId}, body: {user_id: user.id}})
+			void detectTaskOverlaps(project)
+			return data
+		},
 		onSuccess: (_data, {taskId, user}, client) => mapTaskEverywhere(client, taskId, task => ({
 			...task,
 			assignees: [...task.assignees.filter(item => item.id !== user.id), user],

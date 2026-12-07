@@ -1093,7 +1093,7 @@
       "current": "Current dates",
       "new": "New dates",
       "success": "The tasks were reorganized.",
-      "fixedOverlap": "The fixed task overlaps with another task."
+      "fixedOverlap": "The fixed task overlaps with another fixed task."
     },
     "group": {
       "name": "G.Tareas {number}",

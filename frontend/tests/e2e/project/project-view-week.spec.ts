@@ -240,7 +240,7 @@ test.describe('Project View Week', () => {
 
 		// Neither fixed task can move, so there is nothing to propose: the assignment is refused.
 		await groupSelect.selectOption({label: 'G.Tareas 3'})
-		await expect(page.locator('.global-notification')).toContainText('The fixed task overlaps with another task.')
+		await expect(page.locator('.global-notification')).toContainText('The fixed task overlaps with another fixed task.')
 		await expect(groupSelect).toHaveValue('2')
 		await expect(dialog).toBeHidden()
 		expect((await (await apiContext.get('/api/v2/tasks/1', {headers})).json()).task_group).toBe(2)
@@ -266,6 +266,77 @@ test.describe('Project View Week', () => {
 		const moved = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
 		expect(sameDay(moved.start_date, day(3))).toBe(true)
 		expect(sameDay(moved.end_date, day(5))).toBe(true)
+	})
+
+	test('Fixing a task on days it shares asks to move the other task, unless that one is fixed too', async ({authenticatedPage: page, apiContext, userToken}) => {
+		const headers = {Authorization: `Bearer ${userToken}`}
+		await TaskFactory.create(1, {id: 1, title: 'Makes room', task_group: 1, start_date: day(1).toISOString(), end_date: day(2).toISOString()})
+		await TaskFactory.create(1, {id: 2, title: 'Becomes fixed', task_group: 1, start_date: day(1).toISOString(), end_date: day(1).toISOString()}, false)
+		await TaskFactory.create(1, {id: 3, title: 'Already fixed', is_fixed: true, task_group: 2, start_date: day(1).toISOString(), end_date: day(1).toISOString()}, false)
+		await TaskFactory.create(1, {id: 4, title: 'Cannot be fixed', task_group: 2, start_date: day(1).toISOString(), end_date: day(1).toISOString()}, false)
+
+		const dialog = page.locator('dialog[open]').filter({hasText: 'Overlapping tasks'})
+		// The checkbox spans the column, only its label takes the click.
+		const fixed = page.locator('.task-view__fixed label')
+
+		// Two fixed tasks on one day of a group: nothing could move, so it is refused and unticked again.
+		await page.goto('/tasks/4')
+		await expect(page.getByLabel('Task Group')).toHaveValue('2')
+		await fixed.click()
+		await expect(page.locator('.global-notification')).toContainText('The fixed task overlaps with another fixed task.')
+		await expect(fixed.locator('input[type="checkbox"]')).not.toBeChecked()
+		await expect(dialog).toBeHidden()
+		expect((await (await apiContext.get('/api/v2/tasks/4', {headers})).json()).is_fixed).toBe(false)
+
+		// The other task of the first group is not fixed: it is offered the days after the task that now is.
+		await page.goto('/tasks/2')
+		await expect(page.getByLabel('Task Group')).toHaveValue('1')
+		const save = taskPatch(page, 2)
+		await fixed.click()
+		expect((await save).ok()).toBeTruthy()
+
+		// The proposal covers the whole project, so the overlap left in the second group is on it as well.
+		const proposal = dialog.locator('tbody tr').filter({hasText: 'G.Tareas 1'})
+		await expect(proposal).toContainText(['Makes room'])
+
+		const move = taskPatch(page, 1)
+		await dialog.locator('[data-cy="modalPrimary"]').click()
+		expect((await move).ok()).toBeTruthy()
+		await expect(dialog).toBeHidden()
+
+		const kept = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
+		expect(kept.is_fixed).toBe(true)
+		expect(sameDay(kept.start_date, day(1))).toBe(true)
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
+		expect(sameDay(moved.start_date, day(2))).toBe(true)
+		expect(sameDay(moved.end_date, day(3))).toBe(true)
+	})
+
+	test('Giving a fixed task days another task has asks to move that task', async ({authenticatedPage: page, apiContext, userToken}) => {
+		const headers = {Authorization: `Bearer ${userToken}`}
+		await TaskFactory.create(1, {id: 1, title: 'Makes room', task_group: 1, start_date: day(1).toISOString(), end_date: day(2).toISOString()})
+		await TaskFactory.create(1, {id: 2, title: 'Fixed without dates', is_fixed: true, task_group: 1}, false)
+
+		await page.goto('/tasks/2')
+		const dialog = page.locator('dialog[open]').filter({hasText: 'Overlapping tasks'})
+
+		await page.getByRole('button', {name: 'Set Start Date'}).click()
+		const popup = page.locator('.task-view .columns.details .column').filter({hasText: 'Start Date'}).locator('.datepicker .datepicker-popup')
+		const save = taskPatch(page, 2)
+		await popup.locator('.datepicker__quick-select-date').filter({hasText: 'Tomorrow'}).press('Enter')
+		expect((await save).ok()).toBeTruthy()
+
+		await expect(dialog.locator('tbody tr')).toContainText(['Makes room'])
+		const move = taskPatch(page, 1)
+		await dialog.locator('[data-cy="modalPrimary"]').click()
+		expect((await move).ok()).toBeTruthy()
+		await expect(dialog).toBeHidden()
+
+		const kept = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
+		expect(sameDay(kept.start_date, day(1))).toBe(true)
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
+		expect(sameDay(moved.start_date, day(2))).toBe(true)
+		expect(sameDay(moved.end_date, day(3))).toBe(true)
 	})
 
 	test('Moving a task of a group onto a taken day asks too', async ({authenticatedPage: page, apiContext, userToken}) => {

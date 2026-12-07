@@ -47,14 +47,24 @@ describe('task reschedule', () => {
 		appliedReschedule.value = []
 	})
 
-	it('refuses a fixed task on days its group already has taken', async () => {
-		storeTasks(task(1, 26, 27), task(2, 28, 29))
+	it('refuses a fixed task on days another fixed task of its group has', async () => {
+		storeTasks(task(1, 26, 27, {is_fixed: true}), task(2, 28, 29))
 
 		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true}))
 			.rejects.toThrow('task.reschedule.fixedOverlap')
 		await expect(assertFixedTaskFits({...task(2, 28, 29), is_fixed: true})).resolves.toBeUndefined()
 		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true, task_group: 6})).resolves.toBeUndefined()
 		expect(sdk.projectTasksList).toHaveBeenCalledWith({path: {project: 3}, query: {page: 1}})
+	})
+
+	it('lets a fixed task onto days of tasks that can move', async () => {
+		// New dates for a fixed task.
+		storeTasks(task(1, 26, 27), task(2, 28, 29, {is_fixed: true}))
+		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true})).resolves.toBeUndefined()
+
+		// Fixing a task where it already overlaps.
+		storeTasks(task(1, 26, 27), task(2, 27, 29))
+		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true})).resolves.toBeUndefined()
 	})
 
 	it('lets a fixed task into a group whose tasks on its days can move, but not onto another fixed task', async () => {
@@ -82,14 +92,14 @@ describe('task reschedule', () => {
 
 	it('reads the stored fixed flag when a partial write only carries dates', async () => {
 		sdk.tasksRead.mockResolvedValue({data: {id: 2, project_id: 3}})
-		storeTasks(task(1, 26, 27), task(2, 28, 29, {is_fixed: true}))
+		storeTasks(task(1, 26, 27, {is_fixed: true}), task(2, 28, 29, {is_fixed: true}))
 
 		await expect(assertFixedTaskFits({id: 2, start_date: at(27)}))
 			.rejects.toThrow('task.reschedule.fixedOverlap')
 	})
 
 	it('lets unrelated edits of an already overlapping fixed task through', async () => {
-		storeTasks(task(1, 26, 27), task(2, 27, 29, {is_fixed: true}))
+		storeTasks(task(1, 26, 27, {is_fixed: true}), task(2, 27, 29, {is_fixed: true}))
 
 		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true, title: 'renamed'}))
 			.resolves.toBeUndefined()

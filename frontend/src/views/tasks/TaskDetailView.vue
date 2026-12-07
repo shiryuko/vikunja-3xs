@@ -1227,7 +1227,7 @@ async function setFixed(isFixed: boolean) {
 	try {
 		await saveTask()
 	} catch {
-		// The mutation already reported why; a fixed task that overlaps is refused, so untick it again.
+		// The mutation already reported why; two fixed tasks of a group cannot share days, so untick it again.
 		task.value.is_fixed = !isFixed
 	}
 }

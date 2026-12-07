@@ -17,7 +17,6 @@ import {
 	scheduleOverlaps,
 	type RescheduleMove,
 } from '@/helpers/project/taskSchedule'
-import {TASK_GROUP_NONE} from '@/constants/taskGroups'
 import {translatedError} from '@/message'
 
 export type ReschedulePlan = {
@@ -41,9 +40,8 @@ function fixedOverlapError() {
 	return translatedError('task.reschedule.fixedOverlap')
 }
 
-// Rejects saving a fixed task onto days it cannot have. New dates, or fixing it, on days its task group
-// already has taken are refused. Assigning it to a group is refused only when another fixed task of
-// that group has its days: the other tasks can make room, and the proposal that follows says how.
+// Rejects saving a fixed task onto days another fixed task of its task group already has: neither can move.
+// Tasks that are not fixed do not stand in the way; they make room, and the proposal that follows says how.
 export async function assertFixedTaskFits(input: Task & Required<Pick<Task, 'id'>>) {
 	if (input.is_fixed === false) return
 	if (
@@ -65,10 +63,7 @@ export async function assertFixedTaskFits(input: Task & Required<Pick<Task, 'id'
 	if (!next.is_fixed) return
 	// Leave edits that do not touch the schedule alone, even on a task that already overlaps.
 	if (stored?.is_fixed && !scheduleChanged(stored, next)) return
-	const assigned = stored !== undefined
-		&& (stored.task_group ?? TASK_GROUP_NONE) !== (next.task_group ?? TASK_GROUP_NONE)
-	const blockers = assigned ? tasks.filter(task => task.is_fixed) : tasks
-	if (scheduleOverlaps(next, blockers)) throw fixedOverlapError()
+	if (scheduleOverlaps(next, tasks.filter(task => task.is_fixed))) throw fixedOverlapError()
 }
 
 // Queues a proposal when tasks of a task group overlap in the project. Never rejects: the write it follows already succeeded.

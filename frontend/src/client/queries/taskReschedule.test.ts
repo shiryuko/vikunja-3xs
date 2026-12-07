@@ -4,7 +4,6 @@ import {taskKeys} from './tasks'
 import {
 	appliedReschedule,
 	applyRescheduleMutationOptions,
-	assertAssigneeFits,
 	assertFixedTaskFits,
 	detectTaskOverlaps,
 	pendingReschedule,
@@ -34,7 +33,7 @@ function at(date: number, hours = 10) {
 }
 
 function task(id: number, start: number, end: number, extra: Task = {}): Task & {id: number} {
-	return {id, title: `Task ${id}`, project_id: 3, start_date: at(start), end_date: at(end), assignees: [{id: 7}], ...extra}
+	return {id, title: `Task ${id}`, project_id: 3, start_date: at(start), end_date: at(end), task_group: 7, ...extra}
 }
 
 function storeTasks(...tasks: Task[]) {
@@ -48,13 +47,37 @@ describe('task reschedule', () => {
 		appliedReschedule.value = []
 	})
 
-	it('refuses a fixed task on days its assignee already has taken', async () => {
+	it('refuses a fixed task on days its group already has taken', async () => {
 		storeTasks(task(1, 26, 27), task(2, 28, 29))
 
 		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true}))
 			.rejects.toThrow('task.reschedule.fixedOverlap')
 		await expect(assertFixedTaskFits({...task(2, 28, 29), is_fixed: true})).resolves.toBeUndefined()
+		await expect(assertFixedTaskFits({...task(2, 27, 29), is_fixed: true, task_group: 6})).resolves.toBeUndefined()
 		expect(sdk.projectTasksList).toHaveBeenCalledWith({path: {project: 3}, query: {page: 1}})
+	})
+
+	it('lets a fixed task into a group whose tasks on its days can move, but not onto another fixed task', async () => {
+		sdk.tasksRead.mockResolvedValue({data: {id: 2, project_id: 3}})
+		storeTasks(
+			task(1, 26, 27),
+			task(2, 27, 28, {is_fixed: true, task_group: 6}),
+			task(3, 28, 29, {is_fixed: true, task_group: 5}),
+		)
+
+		await expect(assertFixedTaskFits({id: 2, task_group: 7})).resolves.toBeUndefined()
+		await expect(assertFixedTaskFits({id: 2, task_group: 5}))
+			.rejects.toThrow('task.reschedule.fixedOverlap')
+		await expect(assertFixedTaskFits({id: 2, task_group: 4})).resolves.toBeUndefined()
+		await expect(assertFixedTaskFits({id: 2, task_group: 0})).resolves.toBeUndefined()
+	})
+
+	it('proposes moving the other tasks of a group a fixed task was assigned to', async () => {
+		storeTasks(task(1, 26, 28), task(2, 26, 27, {is_fixed: true}))
+
+		await detectTaskOverlaps(3)
+
+		expect(pendingReschedule.value?.moves.map(move => [move.task.id, move.days])).toEqual([[1, 2]])
 	})
 
 	it('reads the stored fixed flag when a partial write only carries dates', async () => {
@@ -78,17 +101,6 @@ describe('task reschedule', () => {
 
 		expect(sdk.projectTasksList).not.toHaveBeenCalled()
 		expect(sdk.tasksRead).not.toHaveBeenCalled()
-	})
-
-	it('refuses assigning a fixed task to a user who is busy on those days', async () => {
-		storeTasks(task(1, 26, 27), task(2, 27, 28, {is_fixed: true, assignees: []}))
-
-		sdk.tasksRead.mockResolvedValue({data: task(2, 27, 28, {is_fixed: true, assignees: []})})
-		await expect(assertAssigneeFits(2, 7)).rejects.toThrow('task.reschedule.fixedOverlap')
-		await expect(assertAssigneeFits(2, 8)).resolves.toBe(3)
-
-		sdk.tasksRead.mockResolvedValue({data: {id: 4, project_id: 3}})
-		await expect(assertAssigneeFits(4, 7)).resolves.toBeUndefined()
 	})
 
 	it('queues a proposal only when tasks overlap and never rejects', async () => {

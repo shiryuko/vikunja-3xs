@@ -1095,6 +1095,10 @@
       "success": "The tasks were reorganized.",
       "fixedOverlap": "The fixed task overlaps with another task."
     },
+    "group": {
+      "name": "G.Tareas {number}",
+      "none": "No group"
+    },
     "checklistTotal": "{checked} of {total} tasks",
     "checklistAllDone": "{total} tasks",
     "show": {
@@ -1147,6 +1151,7 @@
       },
       "actions": {
         "assign": "Assign to User",
+        "taskGroup": "Assign to Task Group",
         "label": "Add Labels",
         "priority": "Set Priority",
         "dueDate": "Set Due Date",
@@ -1187,6 +1192,7 @@
       "commentCount": "Number of comments",
       "attachment": "{count} attachment | {count} attachments",
       "startDate": "Start Date",
+      "taskGroup": "Task Group",
       "title": "Title",
       "updated": "Updated",
       "doneAt": "Done At"

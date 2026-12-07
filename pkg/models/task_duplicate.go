@@ -84,6 +84,7 @@ func (td *TaskDuplicate) Create(s *xorm.Session, doer web.Auth) (err error) {
 		Priority:    originalTask.Priority,
 		StartDate:   originalTask.StartDate,
 		EndDate:     originalTask.EndDate,
+		TaskGroup:   originalTask.TaskGroup,
 		HexColor:    originalTask.HexColor,
 		PercentDone: originalTask.PercentDone,
 		Assignees:   originalTask.Assignees,

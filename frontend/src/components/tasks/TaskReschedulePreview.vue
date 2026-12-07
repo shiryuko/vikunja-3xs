@@ -28,7 +28,7 @@
 									{{ $t('quickActions.resultTypes.task') }}
 								</th>
 								<th scope="col">
-									{{ $t('task.attributes.assignees') }}
+									{{ $t('task.attributes.taskGroup') }}
 								</th>
 								<th scope="col">
 									{{ $t('task.reschedule.current') }}
@@ -46,7 +46,7 @@
 								<th scope="row">
 									{{ move.task.title }}
 								</th>
-								<td>{{ assigneeNames(move.task) }}</td>
+								<td>{{ $t('task.group.name', {number: move.task.task_group}) }}</td>
 								<td class="task-reschedule__dates task-reschedule__dates--current">
 									{{ formatDates(move.from) }}
 								</td>
@@ -69,10 +69,8 @@ import {useI18n} from 'vue-i18n'
 import Message from '@/components/misc/Message.vue'
 
 import {pendingReschedule, useApplyRescheduleMutation} from '@/client/queries/taskReschedule'
-import type {TaskResponse} from '@/client/queries/tasks'
 import type {TaskDates} from '@/helpers/project/taskSchedule'
 import {formatDate} from '@/helpers/time/formatDate'
-import {getDisplayName} from '@/helpers/user'
 import {success} from '@/message'
 
 const {t} = useI18n({useScope: 'global'})
@@ -80,10 +78,6 @@ const apply = useApplyRescheduleMutation()
 
 const plan = pendingReschedule
 const moves = computed(() => plan.value?.moves ?? [])
-
-function assigneeNames(task: TaskResponse) {
-	return task.assignees.map(user => getDisplayName(user)).join(', ')
-}
 
 function formatDates({start, end}: TaskDates) {
 	return [start, end]

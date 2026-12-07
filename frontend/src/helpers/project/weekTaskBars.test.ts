@@ -13,8 +13,8 @@ function task(partial: WeekTaskSource): WeekTaskSource {
 	return partial
 }
 
-function labels(assigneeId: number, tasks: WeekTaskSource[]) {
-	return weekBarCells(days, tasks, assigneeId).map(cell => (
+function labels(group: number, tasks: WeekTaskSource[]) {
+	return weekBarCells(days, tasks, group).map(cell => (
 		cell.task
 			? {title: cell.task.title, colspan: cell.colspan}
 			: {title: '', colspan: cell.colspan}
@@ -22,28 +22,28 @@ function labels(assigneeId: number, tasks: WeekTaskSource[]) {
 }
 
 describe('weekBarCells', () => {
-	it('spans each assignee by calendar day and ignores the time', () => {
+	it('spans each group by calendar day and ignores the time', () => {
 		const tasks = [
 			task({
 				id: 1,
 				title: 'TAREA1',
 				start_date: at(2026, 9, 19, 23),
 				end_date: at(2026, 9, 20, 1),
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 			task({
 				id: 2,
 				title: 'TAREA2',
 				start_date: at(2026, 9, 19, 8),
 				end_date: at(2026, 9, 20, 18),
-				assignees: [{id: 2}],
+				task_group: 2,
 			}),
 			task({
 				id: 3,
 				title: 'TAREA3',
 				start_date: at(2026, 9, 21, 9),
 				end_date: at(2026, 9, 21, 17),
-				assignees: [{id: 2}],
+				task_group: 2,
 			}),
 		]
 
@@ -74,27 +74,27 @@ describe('weekBarCells', () => {
 				title: 'before',
 				start_date: at(2026, 9, 17, 10),
 				end_date: at(2026, 9, 19, 10),
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 			task({
 				id: 5,
 				title: 'only start',
 				start_date: at(2026, 9, 23, 22),
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 			task({
 				id: 6,
 				title: 'outside',
 				start_date: at(2026, 9, 26, 10),
 				end_date: at(2026, 9, 27, 10),
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 			task({
 				id: 7,
 				title: 'unset',
 				start_date: '0001-01-01T00:00:00Z',
 				end_date: '0001-01-01T00:00:00Z',
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 		]
 
@@ -109,19 +109,26 @@ describe('weekBarCells', () => {
 		])
 	})
 
-	it('repeats a task on every assignee', () => {
+	it('leaves a task without a group out of every row', () => {
 		const tasks = [
 			task({
 				id: 8,
-				title: 'shared',
+				title: 'no group',
 				start_date: at(2026, 9, 24, 12),
 				end_date: at(2026, 9, 25, 12),
-				assignees: [{id: 1}, {id: 2}],
+				task_group: 0,
+			}),
+			task({
+				id: 11,
+				title: 'group missing',
+				start_date: at(2026, 9, 24, 12),
+				end_date: at(2026, 9, 25, 12),
 			}),
 		]
 
-		expect(labels(1, tasks)[5]).toEqual({title: 'shared', colspan: 2})
-		expect(labels(2, tasks)[5]).toEqual({title: 'shared', colspan: 2})
+		for (const group of [0, 1, 2]) {
+			expect(labels(group, tasks).every(cell => cell.title === '')).toBe(true)
+		}
 	})
 
 	it('keeps is_fixed on the bar and defaults a missing flag to false', () => {
@@ -132,14 +139,14 @@ describe('weekBarCells', () => {
 				is_fixed: true,
 				start_date: at(2026, 9, 19, 9),
 				end_date: at(2026, 9, 19, 18),
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 			task({
 				id: 10,
 				title: 'open',
 				start_date: at(2026, 9, 20, 9),
 				end_date: at(2026, 9, 20, 18),
-				assignees: [{id: 1}],
+				task_group: 1,
 			}),
 		]
 

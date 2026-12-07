@@ -28,7 +28,7 @@ import {assertClientRequestContext, captureClientRequestContext} from '@/client/
 import {contextMutationOptions} from './contextMutation'
 import {normalizeTask, taskKeys, type PaginatedTaskResponse, type TaskResponse} from './tasks'
 import {bucketKeys, kanbanKeys, normalizeBucket, type BoardData} from './kanban'
-import {assertAssigneeFits, assertFixedTaskFits, detectTaskOverlaps} from './taskReschedule'
+import {assertFixedTaskFits, detectTaskOverlaps} from './taskReschedule'
 import {
 	findCachedTask,
 	invalidateTaskMembership,
@@ -40,15 +40,10 @@ import {
 import {getCachedProject, projectKeys} from './projects'
 import {colorFromHex} from '@/helpers/color/colorFromHex'
 import {getDefaultBucketId, moveTaskToBucket} from '@/helpers/task'
-import {scheduleChanged, taskDayRange} from '@/helpers/project/taskSchedule'
+import {hasTaskGroup, scheduleChanged, taskDayRange} from '@/helpers/project/taskSchedule'
 import {translatedError} from '@/message'
 
 const API_ZERO_DATE = '0001-01-01T00:00:00Z'
-
-// A response without the assignee list says nothing, so only a list that is there and empty rules overlaps out.
-function hasAssignees(task: Task): boolean {
-	return (task.assignees?.length ?? 1) > 0
-}
 
 const writableFields = [
 	'title',
@@ -58,6 +53,7 @@ const writableFields = [
 	'start_date',
 	'end_date',
 	'is_fixed',
+	'task_group',
 	'priority',
 	'hex_color',
 	'percent_done',
@@ -209,7 +205,7 @@ export function updateTaskMutationOptions(optimistic = false) {
 			const previous = optimisticPrevious ?? findCachedTask(client, input.id)
 			replaceTaskEverywhere(client, task)
 			reconcileDoneBuckets(client, normalizeTask({...task, id: input.id}))
-			if (scheduleChanged(previous, task) && hasAssignees(task)) void detectTaskOverlaps(task.project_id)
+			if (scheduleChanged(previous, task) && hasTaskGroup(task)) void detectTaskOverlaps(task.project_id)
 		},
 		onSettled: ({id}, client) => invalidateTaskMembership(client, id),
 	})
@@ -268,8 +264,8 @@ export function duplicateTaskMutationOptions() {
 		mutationFn: async (id: number) => (await tasksDuplicate({path: {task: id}})).data.duplicated_task!,
 		onSuccess: (task, _id, client) => {
 			insertTaskIntoBoards(client, task)
-			// A copy keeps the dates and assignees of its original, so it starts out on the same days.
-			if (taskDayRange(task) && hasAssignees(task)) void detectTaskOverlaps(task.project_id)
+			// A copy keeps the dates and the task group of its original, so it starts out on the same days.
+			if (taskDayRange(task) && hasTaskGroup(task)) void detectTaskOverlaps(task.project_id)
 		},
 		onSettled: (_id, client) => invalidateTaskMembership(client, undefined, 'active'),
 	})
@@ -307,12 +303,8 @@ export function markTaskReadMutationOptions() {
 type AssigneeInput = {taskId: number, user: User & Required<Pick<User, 'id'>>}
 export function addTaskAssigneeMutationOptions() {
 	return contextMutationOptions({
-		mutationFn: async ({taskId, user}: AssigneeInput) => {
-			const project = await assertAssigneeFits(taskId, user.id)
-			const {data} = await taskAssigneesCreate({path: {task: taskId}, body: {user_id: user.id}})
-			void detectTaskOverlaps(project)
-			return data
-		},
+		mutationFn: async ({taskId, user}: AssigneeInput) =>
+			(await taskAssigneesCreate({path: {task: taskId}, body: {user_id: user.id}})).data,
 		onSuccess: (_data, {taskId, user}, client) => mapTaskEverywhere(client, taskId, task => ({
 			...task,
 			assignees: [...task.assignees.filter(item => item.id !== user.id), user],

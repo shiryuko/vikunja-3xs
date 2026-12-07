@@ -1,4 +1,4 @@
-import {taskDayRange} from '@/helpers/project/taskSchedule'
+import {hasTaskGroup, taskDayRange} from '@/helpers/project/taskSchedule'
 import {isSameDay, startOfDay} from '@/helpers/time/dateMath'
 
 export type WeekTaskSource = {
@@ -7,7 +7,7 @@ export type WeekTaskSource = {
 	start_date?: string | null,
 	end_date?: string | null,
 	is_fixed?: boolean,
-	assignees?: Array<{id?: number} | null> | null,
+	task_group?: number,
 }
 
 export type WeekBarCell = {
@@ -33,14 +33,13 @@ function indexOfDay(days: Date[], date: Date): number {
 	return days.findIndex(day => isSameDay(day, date))
 }
 
-function placedTasks(days: Date[], tasks: WeekTaskSource[], assigneeId: number): PlacedTask[] {
+function placedTasks(days: Date[], tasks: WeekTaskSource[], group: number): PlacedTask[] {
 	const first = startOfDay(days[0]).getTime()
 	const last = startOfDay(days[days.length - 1]).getTime()
 
 	return tasks.flatMap(task => {
-		const assigned = task.assignees?.some(user => user?.id === assigneeId) ?? false
 		const range = taskDayRange(task)
-		if (!assigned || !range) {
+		if (!hasTaskGroup(task) || task.task_group !== group || !range) {
 			return []
 		}
 
@@ -66,9 +65,9 @@ function placedTasks(days: Date[], tasks: WeekTaskSource[], assigneeId: number):
 	}).sort((a, b) => a.startIndex - b.startIndex || a.id - b.id)
 }
 
-// One cell per empty day, one colspan per task. A later task that would share a
-// day starts on the next free day; tasks are not expected to overlap.
-export function weekBarCells(days: Date[], tasks: WeekTaskSource[], assigneeId: number): WeekBarCell[] {
+// The row of one task group: one cell per empty day, one colspan per task. A later task that
+// would share a day starts on the next free day; tasks of a group are not expected to overlap.
+export function weekBarCells(days: Date[], tasks: WeekTaskSource[], group: number): WeekBarCell[] {
 	if (days.length === 0) {
 		return []
 	}
@@ -76,7 +75,7 @@ export function weekBarCells(days: Date[], tasks: WeekTaskSource[], assigneeId: 
 	const cells: WeekBarCell[] = []
 	let cursor = 0
 
-	for (const task of placedTasks(days, tasks, assigneeId)) {
+	for (const task of placedTasks(days, tasks, group)) {
 		const start = Math.max(task.startIndex, cursor)
 		if (start > task.endIndex) {
 			continue

@@ -11,7 +11,7 @@ function task(id: number, start: [number, number], end: [number, number], extra:
 		id,
 		start_date: at(...start),
 		end_date: at(...end),
-		assignees: [{id: 1}],
+		task_group: 1,
 		...extra,
 	}
 }
@@ -39,7 +39,7 @@ describe('planReschedule', () => {
 	it('keeps the time of day on the moved dates', () => {
 		const [move] = planReschedule([
 			task(1, [10, 26], [10, 27]),
-			{id: 2, start_date: at(10, 26, 8), end_date: at(10, 27, 21), assignees: [{id: 1}]},
+			{id: 2, start_date: at(10, 26, 8), end_date: at(10, 27, 21), task_group: 1},
 		])
 
 		expect(move.days).toBe(2)
@@ -66,31 +66,37 @@ describe('planReschedule', () => {
 		])).toEqual([{id: 1, start: '29/11', end: '1/12'}])
 	})
 
-	it('leaves tasks of different users, without assignee or without dates alone', () => {
+	it('leaves tasks of other groups, without a group or without dates alone', () => {
 		expect(planReschedule([
 			task(1, [10, 26], [10, 27]),
-			task(2, [10, 26], [10, 27], {assignees: [{id: 2}]}),
-			task(3, [10, 26], [10, 27], {assignees: []}),
-			{id: 4, start_date: '0001-01-01T00:00:00Z', end_date: null, assignees: [{id: 1}]},
+			task(2, [10, 26], [10, 27], {task_group: 2}),
+			task(3, [10, 26], [10, 27], {task_group: 0}),
+			task(4, [10, 26], [10, 27], {task_group: undefined}),
+			{id: 5, start_date: '0001-01-01T00:00:00Z', end_date: null, task_group: 1},
 		])).toEqual([])
 	})
 
-	it('finds days that are free for every assignee of a shared task', () => {
+	it('schedules every group on its own', () => {
 		expect(summary([
-			task(1, [10, 26], [10, 26]),
-			task(2, [10, 26], [10, 27], {assignees: [{id: 2}]}),
-			task(3, [10, 26], [10, 26], {assignees: [{id: 1}, {id: 2}]}),
-		])).toEqual([{id: 3, start: '28/11', end: '28/11'}])
+			task(1, [10, 26], [10, 27]),
+			task(2, [10, 26], [10, 26]),
+			task(3, [10, 26], [10, 26], {task_group: 2}),
+			task(4, [10, 26], [10, 27], {task_group: 2}),
+		])).toEqual([
+			{id: 2, start: '28/11', end: '28/11'},
+			{id: 4, start: '27/11', end: '28/11'},
+		])
 	})
 })
 
 describe('scheduleOverlaps', () => {
 	const others = [task(1, [10, 26], [10, 27])]
 
-	it('matches a shared day of the same user only', () => {
+	it('matches a shared day of the same group only', () => {
 		expect(scheduleOverlaps(task(2, [10, 27], [10, 30]), others)).toBe(true)
 		expect(scheduleOverlaps(task(2, [10, 28], [10, 30]), others)).toBe(false)
-		expect(scheduleOverlaps(task(2, [10, 27], [10, 30], {assignees: [{id: 2}]}), others)).toBe(false)
+		expect(scheduleOverlaps(task(2, [10, 27], [10, 30], {task_group: 2}), others)).toBe(false)
+		expect(scheduleOverlaps(task(2, [10, 27], [10, 30], {task_group: 0}), others)).toBe(false)
 	})
 
 	it('does not match the task itself', () => {
@@ -99,11 +105,12 @@ describe('scheduleOverlaps', () => {
 })
 
 describe('scheduleChanged', () => {
-	it('reacts to the covered days and the fixed flag, not to the time of day', () => {
+	it('reacts to the covered days, the group and the fixed flag, not to the time of day', () => {
 		const before = task(1, [10, 26], [10, 27])
 
 		expect(scheduleChanged(before, {...before, start_date: at(10, 26, 18)})).toBe(false)
 		expect(scheduleChanged(before, {...before, end_date: at(10, 28)})).toBe(true)
+		expect(scheduleChanged(before, {...before, task_group: 2})).toBe(true)
 		expect(scheduleChanged(before, {...before, is_fixed: true})).toBe(true)
 		expect(scheduleChanged(undefined, before)).toBe(true)
 		expect(scheduleChanged(before, {id: 1})).toBe(false)

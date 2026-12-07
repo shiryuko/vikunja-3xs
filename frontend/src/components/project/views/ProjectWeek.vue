@@ -25,10 +25,10 @@
 							<thead>
 								<tr>
 									<th
-										class="project-week__user project-week__user--header"
+										class="project-week__group project-week__group--header"
 										scope="col"
 									>
-										<span class="is-sr-only">{{ $t('misc.user') }}</span>
+										<span class="is-sr-only">{{ $t('task.attributes.taskGroup') }}</span>
 									</th>
 									<th
 										v-for="day in week.days"
@@ -44,18 +44,18 @@
 							</thead>
 							<tbody>
 								<tr
-									v-for="user in users"
-									:key="user.id"
+									v-for="group in TASK_GROUPS"
+									:key="group"
 								>
 									<th
-										class="project-week__user"
+										class="project-week__group"
 										scope="row"
 									>
-										{{ user.name }}
+										{{ $t('task.group.name', {number: group}) }}
 									</th>
 									<td
-										v-for="cell in cellsFor(user.id, week.days)"
-										:key="`${user.id}-${cell.key}`"
+										v-for="cell in cellsFor(group, week.days)"
+										:key="`${group}-${cell.key}`"
 										class="project-week__cell"
 										:class="{
 											'project-week__cell--today': coversToday(cell, week.days),
@@ -95,7 +95,7 @@ import ProjectWrapper from '@/components/project/ProjectWrapper.vue'
 import {useAuthStore} from '@/stores/auth'
 import {useGlobalNow} from '@/composables/useGlobalNow'
 import {allTasksQuery} from '@/client/queries/tasks'
-import {weekUsersQuery} from '@/client/queries/weekUsers'
+import {TASK_GROUPS} from '@/constants/taskGroups'
 import {weekBarCells, type WeekBarCell} from '@/helpers/project/weekTaskBars'
 import {weekDates} from '@/helpers/time/calendarGrid'
 import {isSameDay} from '@/helpers/time/dateMath'
@@ -130,11 +130,6 @@ function openTask(taskId: number) {
 	})
 }
 
-const usersQuery = useQuery(computed(() => weekUsersQuery(
-	props.projectId,
-	props.projectId > 0,
-)))
-
 const tasksQuery = useQuery(computed(() => ({
 	...allTasksQuery({
 		project: props.projectId,
@@ -146,9 +141,8 @@ const tasksQuery = useQuery(computed(() => ({
 	enabled: props.projectId > 0,
 })))
 
-const users = computed(() => usersQuery.data.value ?? [])
 const tasks = computed(() => tasksQuery.data.value ?? [])
-const isLoading = computed(() => usersQuery.isLoading.value || tasksQuery.isLoading.value)
+const isLoading = computed(() => tasksQuery.isLoading.value)
 
 const weeks = computed(() => {
 	const weekStart = authStore.settings.week_start ?? 0
@@ -166,8 +160,8 @@ const weeks = computed(() => {
 	})
 })
 
-function cellsFor(userId: number, days: WeekDay[]) {
-	return weekBarCells(days.map(day => day.date), tasks.value, userId)
+function cellsFor(group: number, days: WeekDay[]) {
+	return weekBarCells(days.map(day => day.date), tasks.value, group)
 }
 
 function coversToday(cell: WeekBarCell, days: WeekDay[]) {
@@ -215,7 +209,7 @@ function coversToday(cell: WeekBarCell, days: WeekDay[]) {
 	}
 }
 
-.project-week__user {
+.project-week__group {
 	position: sticky;
 	inset-inline-start: 0;
 	z-index: 1;

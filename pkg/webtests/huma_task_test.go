@@ -211,6 +211,71 @@ func TestHumaTask_Create(t *testing.T) {
 	})
 }
 
+// TestHumaTask_TaskGroup writes the task group the way the frontend does, as a
+// JSON patch, so the range check on the PUT leg of AutoPatch is exercised too.
+func TestHumaTask_TaskGroup(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	token := humaTokenFor(t, &testuser1)
+
+	// Task 2 has no attachments; duplicating one that has them needs their files on disk.
+	patch := func(body string) *httptest.ResponseRecorder {
+		return humaRequest(t, e, http.MethodPatch, "/api/v2/tasks/2", body, token, "application/json-patch+json")
+	}
+	storedGroup := func(path string) int64 {
+		rec := humaRequest(t, e, http.MethodGet, path, "", token, "")
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		task := &models.Task{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), task))
+		return task.TaskGroup
+	}
+
+	t.Run("defaults to no group", func(t *testing.T) {
+		assert.Equal(t, int64(0), storedGroup("/api/v2/tasks/2"))
+	})
+	t.Run("assigns a group and keeps it through unrelated writes", func(t *testing.T) {
+		rec := patch(`[{"op":"add","path":"/task_group","value":3}]`)
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		assert.Equal(t, int64(3), storedGroup("/api/v2/tasks/2"))
+
+		rec = patch(`[{"op":"add","path":"/title","value":"renamed"}]`)
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		assert.Equal(t, int64(3), storedGroup("/api/v2/tasks/2"))
+	})
+	t.Run("rejects a group outside 0 to 8", func(t *testing.T) {
+		for _, group := range []string{"9", "-1"} {
+			rec := patch(`[{"op":"add","path":"/task_group","value":` + group + `}]`)
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "body: %s", rec.Body.String())
+		}
+		assert.Equal(t, int64(3), storedGroup("/api/v2/tasks/2"))
+
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/projects/1/tasks", `{"title":"x","task_group":9}`, token, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "body: %s", rec.Body.String())
+	})
+	t.Run("a duplicate keeps the group", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/tasks/2/duplicate", ``, token, "")
+		require.Equal(t, http.StatusCreated, rec.Code, "body: %s", rec.Body.String())
+		var resp struct {
+			DuplicatedTask models.Task `json:"duplicated_task"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotZero(t, resp.DuplicatedTask.ID)
+		assert.Equal(t, int64(3), storedGroup(fmt.Sprintf("/api/v2/tasks/%d", resp.DuplicatedTask.ID)))
+	})
+	t.Run("clears the group", func(t *testing.T) {
+		rec := patch(`[{"op":"add","path":"/task_group","value":0}]`)
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		assert.Equal(t, int64(0), storedGroup("/api/v2/tasks/2"))
+	})
+	t.Run("creates a task in a group", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/projects/1/tasks", `{"title":"grouped","task_group":8}`, token, "")
+		require.Equal(t, http.StatusCreated, rec.Code, "body: %s", rec.Body.String())
+		task := &models.Task{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), task))
+		assert.Equal(t, int64(8), storedGroup(fmt.Sprintf("/api/v2/tasks/%d", task.ID)))
+	})
+}
+
 // TestHumaTask_ReadByIndex covers the by-index route, including the textual
 // project-identifier resolution that v1 does in echo middleware. Mirrors v1's
 // TestTaskByProjectIndex and TestTask/ReadOneByIndex.

@@ -98,6 +98,27 @@
 							appear
 						>
 							<div
+								v-if="activeFields.taskGroup"
+								class="column"
+							>
+								<!-- Task group -->
+								<div class="detail-title">
+									<Icon icon="layer-group" />
+									{{ $t('task.attributes.taskGroup') }}
+								</div>
+								<TaskGroupSelect
+									:ref="e => setFieldRef('taskGroup', e)"
+									:model-value="task.task_group"
+									:disabled="taskBusy || !canWrite"
+									@update:modelValue="setTaskGroup"
+								/>
+							</div>
+						</CustomTransition>
+						<CustomTransition
+							name="flash-background"
+							appear
+						>
+							<div
 								v-if="activeFields.priority"
 								class="column"
 							>
@@ -523,6 +544,13 @@
 							{{ $t('task.detail.actions.assign') }}
 						</XButton>
 						<XButton
+							variant="secondary"
+							icon="layer-group"
+							@click="setFieldActive('taskGroup')"
+						>
+							{{ $t('task.detail.actions.taskGroup') }}
+						</XButton>
+						<XButton
 							v-shortcut="SHORTCUTS.taskDetail.attachments"
 							variant="secondary"
 							icon="paperclip"
@@ -675,6 +703,7 @@ import {PRIORITIES} from '@/constants/priorities'
 import {PERMISSIONS} from '@/constants/permissions'
 import {PRO_FEATURE} from '@/constants/proFeatures'
 import {SHORTCUTS} from '@/constants/shortcuts'
+import {TASK_GROUP_NONE} from '@/constants/taskGroups'
 
 import BaseButton from '@/components/base/BaseButton.vue'
 
@@ -697,6 +726,7 @@ import PrioritySelect from '@/components/tasks/partials/PrioritySelect.vue'
 import RelatedTasks from '@/components/tasks/partials/RelatedTasks.vue'
 import Reminders from '@/components/tasks/partials/Reminders.vue'
 import RepeatAfter from '@/components/tasks/partials/RepeatAfter.vue'
+import TaskGroupSelect from '@/components/tasks/partials/TaskGroupSelect.vue'
 import TaskSubscription from '@/components/misc/Subscription.vue'
 import CustomTransition from '@/components/misc/CustomTransition.vue'
 import AssigneeList from '@/components/tasks/partials/AssigneeList.vue'
@@ -778,7 +808,7 @@ const task = ref(createTaskDraft())
 
 // Only fields edited here stay local; the rest follows the cache.
 function followServerFields(loaded: ITask) {
-	const {priority, percent_done, due_date, start_date, end_date, reminders, repeat_after, repeat_mode, is_fixed} = task.value
+	const {priority, percent_done, due_date, start_date, end_date, reminders, repeat_after, repeat_mode, is_fixed, task_group} = task.value
 	task.value = {
 		...createTaskDraft(klona(loaded)),
 		priority,
@@ -790,6 +820,7 @@ function followServerFields(loaded: ITask) {
 		repeat_after,
 		repeat_mode,
 		is_fixed,
+		task_group,
 	}
 }
 
@@ -1001,6 +1032,7 @@ type FieldType =
 	| 'reminders'
 	| 'repeatAfter'
 	| 'startDate'
+	| 'taskGroup'
 	| 'timeTracking'
 
 const activeFields: { [type in FieldType]: boolean } = reactive({
@@ -1017,6 +1049,7 @@ const activeFields: { [type in FieldType]: boolean } = reactive({
 	reminders: false,
 	repeatAfter: false,
 	startDate: false,
+	taskGroup: false,
 	timeTracking: false,
 })
 
@@ -1035,6 +1068,7 @@ function setActiveFields() {
 	activeFields.repeatAfter = (task.value.repeat_after ?? 0) > 0
 		|| task.value.repeat_mode !== TASK_REPEAT_MODES.REPEAT_MODE_DEFAULT
 	activeFields.startDate = Boolean(parseDateOrNull(task.value.start_date))
+	activeFields.taskGroup = task.value.task_group !== TASK_GROUP_NONE
 }
 
 watch(taskQuery.task, async (loaded, previous) => {
@@ -1080,6 +1114,7 @@ const activeFieldElements: { [id in FieldType]: HTMLElement | null } = reactive(
 	reminders: null,
 	repeatAfter: null,
 	startDate: null,
+	taskGroup: null,
 	timeTracking: null,
 })
 
@@ -1194,6 +1229,20 @@ async function setFixed(isFixed: boolean) {
 	} catch {
 		// The mutation already reported why; a fixed task that overlaps is refused, so untick it again.
 		task.value.is_fixed = !isFixed
+	}
+}
+
+async function setTaskGroup(taskGroup: number) {
+	const previous = task.value.task_group
+	if (previous === taskGroup) {
+		return
+	}
+	task.value.task_group = taskGroup
+	try {
+		await saveTask()
+	} catch {
+		// The mutation already reported why; a fixed task cannot share days with another fixed task of the new group, so go back.
+		task.value.task_group = previous
 	}
 }
 

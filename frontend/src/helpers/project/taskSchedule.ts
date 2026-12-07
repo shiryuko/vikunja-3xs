@@ -1,12 +1,13 @@
 import {parseDateOrNull} from '@/helpers/parseDateOrNull'
 import {startOfDay} from '@/helpers/time/dateMath'
+import {TASK_GROUP_NONE} from '@/constants/taskGroups'
 
 export type ScheduleTask = {
 	id?: number,
 	start_date?: string | null,
 	end_date?: string | null,
 	is_fixed?: boolean,
-	assignees?: Array<{id?: number} | null> | null,
+	task_group?: number,
 }
 
 export type TaskDates = {
@@ -25,7 +26,7 @@ type Slot = {
 	id: number,
 	start: number,
 	end: number,
-	users: number[],
+	group: number,
 }
 
 const DAY_MS = 86_400_000
@@ -46,6 +47,11 @@ export function taskDayRange(task: Pick<ScheduleTask, 'start_date' | 'end_date'>
 		: {start: to, end: from}
 }
 
+// Only a task that is in a group and has dates takes part in the schedule.
+export function hasTaskGroup(task: Pick<ScheduleTask, 'task_group'>): boolean {
+	return (task.task_group ?? TASK_GROUP_NONE) !== TASK_GROUP_NONE
+}
+
 // Counting local calendar days through UTC keeps a daylight saving switch from shortening a day.
 function dayNumber(date: Date): number {
 	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS
@@ -53,18 +59,17 @@ function dayNumber(date: Date): number {
 
 function slotOf(task: ScheduleTask): Slot | null {
 	const range = taskDayRange(task)
-	const users = (task.assignees ?? []).flatMap(user => typeof user?.id === 'number' ? [user.id] : [])
-	if (typeof task.id !== 'number' || !range || users.length === 0) {
+	if (typeof task.id !== 'number' || !range || !hasTaskGroup(task)) {
 		return null
 	}
-	return {id: task.id, start: dayNumber(range.start), end: dayNumber(range.end), users}
+	return {id: task.id, start: dayNumber(range.start), end: dayNumber(range.end), group: task.task_group!}
 }
 
 function collides(a: Slot, b: Slot): boolean {
 	return a.id !== b.id
+		&& a.group === b.group
 		&& a.start <= b.end
 		&& b.start <= a.end
-		&& a.users.some(user => b.users.includes(user))
 }
 
 function shiftDate(value: string | null | undefined, days: number): Date | null {
@@ -77,7 +82,7 @@ function shiftDate(value: string | null | undefined, days: number): Date | null 
 	return shifted
 }
 
-// Whether `task` shares a day with another task of one of its assignees.
+// Whether `task` shares a day with another task of its group.
 export function scheduleOverlaps(task: ScheduleTask, others: ScheduleTask[]): boolean {
 	const slot = slotOf(task)
 	if (!slot) {
@@ -89,7 +94,7 @@ export function scheduleOverlaps(task: ScheduleTask, others: ScheduleTask[]): bo
 	})
 }
 
-// Whether a write changed what the schedule depends on: the covered days or the fixed flag.
+// Whether a write changed what the schedule depends on: the covered days, the group or the fixed flag.
 export function scheduleChanged(before: ScheduleTask | undefined, after: ScheduleTask): boolean {
 	const range = taskDayRange(after)
 	if (!range) {
@@ -99,11 +104,12 @@ export function scheduleChanged(before: ScheduleTask | undefined, after: Schedul
 	return !previous
 		|| dayNumber(previous.start) !== dayNumber(range.start)
 		|| dayNumber(previous.end) !== dayNumber(range.end)
+		|| (before?.task_group ?? TASK_GROUP_NONE) !== (after.task_group ?? TASK_GROUP_NONE)
 		|| (before?.is_fixed ?? false) !== (after.is_fixed ?? false)
 }
 
 // Fixed tasks keep their days. Every other task is placed in start order (then id) on the first
-// days, not earlier than its own start, that are free for all of its assignees. Its length is kept.
+// days, not earlier than its own start, that are free in its group. Its length is kept.
 export function planReschedule<T extends ScheduleTask>(tasks: T[]): RescheduleMove<T>[] {
 	const entries = tasks
 		.flatMap(task => {

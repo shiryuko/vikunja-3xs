@@ -2216,6 +2216,10 @@ export type Task = {
      */
     readonly subscription?: Subscription;
     /**
+     * The task group this task is assigned to: 0 = none, 1 to 8 = one of the eight fixed task groups. Two tasks of the same group are not meant to share a day.
+     */
+    task_group?: number;
+    /**
      * The number of time entries on this task. Only present when requested via the time_entries_count expand option.
      */
     readonly time_entries_count?: number;
@@ -2556,6 +2560,10 @@ export type TaskReadOneBody = {
      * The requesting user's subscription to this task. Read-only here; use the subscription endpoints to change it. Only present when reading a single task.
      */
     readonly subscription?: Subscription;
+    /**
+     * The task group this task is assigned to: 0 = none, 1 to 8 = one of the eight fixed task groups. Two tasks of the same group are not meant to share a day.
+     */
+    task_group?: number;
     /**
      * The number of time entries on this task. Only present when requested via the time_entries_count expand option.
      */
@@ -4494,6 +4502,10 @@ export type TaskWritable = {
     repeat_mode?: number;
     start_date?: string;
     /**
+     * The task group this task is assigned to: 0 = none, 1 to 8 = one of the eight fixed task groups. Two tasks of the same group are not meant to share a day.
+     */
+    task_group?: number;
+    /**
      * The task title. This is what you'll see in the project.
      */
     title?: string;
@@ -4598,6 +4610,10 @@ export type TaskReadOneBodyWritable = {
      */
     repeat_mode?: number;
     start_date?: string;
+    /**
+     * The task group this task is assigned to: 0 = none, 1 to 8 = one of the eight fixed task groups. Two tasks of the same group are not meant to share a day.
+     */
+    task_group?: number;
     /**
      * The task title. This is what you'll see in the project.
      */

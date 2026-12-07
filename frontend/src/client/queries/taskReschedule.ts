@@ -15,9 +15,9 @@ import {
 	planReschedule,
 	scheduleChanged,
 	scheduleOverlaps,
-	taskDayRange,
 	type RescheduleMove,
 } from '@/helpers/project/taskSchedule'
+import {TASK_GROUP_NONE} from '@/constants/taskGroups'
 import {translatedError} from '@/message'
 
 export type ReschedulePlan = {
@@ -41,10 +41,17 @@ function fixedOverlapError() {
 	return translatedError('task.reschedule.fixedOverlap')
 }
 
-// Rejects saving a fixed task onto days one of its assignees already has taken.
+// Rejects saving a fixed task onto days it cannot have. New dates, or fixing it, on days its task group
+// already has taken are refused. Assigning it to a group is refused only when another fixed task of
+// that group has its days: the other tasks can make room, and the proposal that follows says how.
 export async function assertFixedTaskFits(input: Task & Required<Pick<Task, 'id'>>) {
 	if (input.is_fixed === false) return
-	if (input.is_fixed === undefined && input.start_date === undefined && input.end_date === undefined) return
+	if (
+		input.is_fixed === undefined
+		&& input.start_date === undefined
+		&& input.end_date === undefined
+		&& input.task_group === undefined
+	) return
 
 	const project = input.project_id ?? (await tasksRead({path: {task: input.id}})).data.project_id
 	if (!project) return
@@ -54,29 +61,17 @@ export async function assertFixedTaskFits(input: Task & Required<Pick<Task, 'id'
 	const next = {
 		...stored,
 		...Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)),
-		// Assignees are not part of a task write, so the stored ones are the ones that count.
-		assignees: stored?.assignees ?? input.assignees,
 	}
 	if (!next.is_fixed) return
 	// Leave edits that do not touch the schedule alone, even on a task that already overlaps.
 	if (stored?.is_fixed && !scheduleChanged(stored, next)) return
-	if (scheduleOverlaps(next, tasks)) throw fixedOverlapError()
+	const assigned = stored !== undefined
+		&& (stored.task_group ?? TASK_GROUP_NONE) !== (next.task_group ?? TASK_GROUP_NONE)
+	const blockers = assigned ? tasks.filter(task => task.is_fixed) : tasks
+	if (scheduleOverlaps(next, blockers)) throw fixedOverlapError()
 }
 
-// Rejects assigning a fixed task to a user whose days are taken. Resolves with the project
-// to re-check once the user is assigned, or undefined when the task has no dates.
-export async function assertAssigneeFits(taskId: number, userId: number): Promise<number | undefined> {
-	const task = (await tasksRead({path: {task: taskId}})).data
-	if (!task.project_id || !taskDayRange(task)) return undefined
-
-	if (task.is_fixed) {
-		const tasks = await fetchProjectTasks(task.project_id)
-		if (scheduleOverlaps({...task, assignees: [{id: userId}]}, tasks)) throw fixedOverlapError()
-	}
-	return task.project_id
-}
-
-// Queues a proposal when tasks of the project overlap. Never rejects: the write it follows already succeeded.
+// Queues a proposal when tasks of a task group overlap in the project. Never rejects: the write it follows already succeeded.
 export async function detectTaskOverlaps(project: number | null | undefined) {
 	if (!project) return
 	try {

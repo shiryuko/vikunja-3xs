@@ -34,7 +34,10 @@
 										v-for="day in week.days"
 										:key="day.key"
 										class="project-week__day"
-										:class="{'project-week__day--today': day.isToday}"
+										:class="{
+											'project-week__day--today': day.isToday,
+											'project-week__day--past': index === 0 && day.isPast,
+										}"
 										scope="col"
 										:title="day.title"
 									>
@@ -58,9 +61,12 @@
 										:key="`${group}-${cell.key}`"
 										class="project-week__cell"
 										:class="{
-											'project-week__cell--today': coversToday(cell, week.days),
+											'project-week__cell--past': cell.isPast,
+											'project-week__cell--today': cell.isToday,
+											'project-week__cell--split': cell.split,
 											'project-week__cell--task': cell.task,
 										}"
+										:style="cell.split"
 										:colspan="cell.colspan"
 									>
 										<button
@@ -98,7 +104,7 @@ import {allTasksQuery} from '@/client/queries/tasks'
 import {TASK_GROUPS} from '@/constants/taskGroups'
 import {weekBarCells, type WeekBarCell} from '@/helpers/project/weekTaskBars'
 import {weekDates} from '@/helpers/time/calendarGrid'
-import {isSameDay} from '@/helpers/time/dateMath'
+import {isSameDay, startOfDay} from '@/helpers/time/dateMath'
 import {formatDate} from '@/helpers/time/formatDate'
 
 type WeekDay = {
@@ -107,6 +113,7 @@ type WeekDay = {
 	label: string,
 	title: string,
 	isToday: boolean,
+	isPast: boolean,
 }
 
 const props = defineProps<{
@@ -154,6 +161,7 @@ const weeks = computed(() => {
 			label: formatDate(date, 'D MMM'),
 			title: formatDate(date, 'dddd D MMMM'),
 			isToday: isSameDay(date, now.value),
+			isPast: startOfDay(date).getTime() < startOfDay(now.value).getTime(),
 		}))
 
 		return {key: days[0].key, days}
@@ -161,13 +169,32 @@ const weeks = computed(() => {
 })
 
 function cellsFor(group: number, days: WeekDay[]) {
-	return weekBarCells(days.map(day => day.date), tasks.value, group)
+	return weekBarCells(days.map(day => day.date), tasks.value, group).map(cell => {
+		const {past, today} = dayShares(cell, days)
+
+		return {
+			...cell,
+			isPast: past === 1,
+			isToday: today === 1,
+			// Only a task over several kinds of day needs it: where its past days end and where today does.
+			split: past + today > 0 && past < 1 && today < 1
+				? {
+					'--project-week-past-end': `${past * 100}%`,
+					'--project-week-today-end': `${(past + today) * 100}%`,
+				}
+				: undefined,
+		}
+	})
 }
 
-function coversToday(cell: WeekBarCell, days: WeekDay[]) {
-	return days
-		.slice(cell.startsOn, cell.startsOn + cell.colspan)
-		.some(day => day.isToday)
+// The share of the days of a cell that are past and that are today.
+function dayShares(cell: WeekBarCell, days: WeekDay[]) {
+	const covered = days.slice(cell.startsOn, cell.startsOn + cell.colspan)
+
+	return {
+		past: covered.filter(day => day.isPast).length / covered.length,
+		today: covered.filter(day => day.isToday).length / covered.length,
+	}
 }
 </script>
 
@@ -193,10 +220,18 @@ function coversToday(cell: WeekBarCell, days: WeekDay[]) {
 }
 
 .project-week__table {
+	--project-week-past-background: var(--grey-100);
+	// Mixed with --white instead of a fixed light blue so it stays a tint of the surface in dark mode.
+	--project-week-today-background: color-mix(in srgb, var(--primary) 15%, var(--white));
+
 	border-collapse: separate;
 	border-spacing: 0;
 	border-block-start: 1px solid var(--grey-200);
 	border-inline-start: 1px solid var(--grey-200);
+	// A fixed layout keeps the day columns equally wide, so each day of a cell spanning several of them
+	// is an equal share of it. The minimum is the group column plus seven days.
+	table-layout: fixed;
+	min-inline-size: calc(10rem + 7 * 5.5rem);
 	inline-size: 100%;
 	font-size: .875rem;
 
@@ -205,15 +240,16 @@ function coversToday(cell: WeekBarCell, days: WeekDay[]) {
 		border-block-end: 1px solid var(--grey-200);
 		border-inline-end: 1px solid var(--grey-200);
 		padding: .5rem .75rem;
-		background: var(--white);
 	}
 }
 
+// The backgrounds live on the element classes: set on `th, td` above they would outrank every modifier.
 .project-week__group {
 	position: sticky;
 	inset-inline-start: 0;
 	z-index: 1;
-	min-inline-size: 10rem;
+	inline-size: 10rem;
+	background: var(--white);
 	text-align: start;
 	font-weight: 600;
 	white-space: nowrap;
@@ -228,22 +264,50 @@ function coversToday(cell: WeekBarCell, days: WeekDay[]) {
 	position: sticky;
 	inset-block-start: 0;
 	z-index: 1;
-	min-inline-size: 5.5rem;
+	background: var(--white);
 	text-align: center;
 	font-weight: 600;
 	white-space: nowrap;
-	background: var(--grey-100);
+
+	&--past {
+		background: var(--project-week-past-background);
+	}
 
 	&--today {
-		background: var(--grey-200);
+		background: var(--project-week-today-background);
+		font-weight: 700;
 	}
 }
 
 .project-week__cell {
+	--project-week-split-direction: to right;
+
 	block-size: 2.75rem;
+	background: var(--white);
+
+	[dir="rtl"] & {
+		--project-week-split-direction: to left;
+	}
+
+	&--past {
+		background: var(--project-week-past-background);
+	}
 
 	&--today {
-		background: var(--grey-100);
+		background: var(--project-week-today-background);
+	}
+
+	// The days of a task run from past to today to the days to come, so two stops share the cell out.
+	// Measured on the border box, like the columns.
+	&--split {
+		background:
+			linear-gradient(
+				var(--project-week-split-direction),
+				var(--project-week-past-background) var(--project-week-past-end),
+				var(--project-week-today-background) var(--project-week-past-end) var(--project-week-today-end),
+				var(--white) var(--project-week-today-end)
+			)
+			border-box;
 	}
 
 	&--task {

@@ -67,10 +67,11 @@ export async function assertFixedTaskFits(input: Task & Required<Pick<Task, 'id'
 }
 
 // Queues a proposal when tasks of a task group overlap in the project. Never rejects: the write it follows already succeeded.
-export async function detectTaskOverlaps(project: number | null | undefined) {
+// `written` is the task that write was for: it keeps its start day over the other tasks that start on it.
+export async function detectTaskOverlaps(project: number | null | undefined, written?: number) {
 	if (!project) return
 	try {
-		const moves = planReschedule(await fetchProjectTasks(project))
+		const moves = planReschedule(await fetchProjectTasks(project), written)
 		if (moves.length > 0) pendingReschedule.value = {project, moves}
 	} catch {
 		// Without the task list there is nothing to propose.

@@ -13,8 +13,8 @@ function task(partial: WeekTaskSource): WeekTaskSource {
 	return partial
 }
 
-function labels(group: number, tasks: WeekTaskSource[]) {
-	return weekBarCells(days, tasks, group).map(cell => (
+function labels(group: number, tasks: WeekTaskSource[], shown = days) {
+	return weekBarCells(shown, tasks, group).map(cell => (
 		cell.task
 			? {title: cell.task.title, colspan: cell.colspan}
 			: {title: '', colspan: cell.colspan}
@@ -107,6 +107,43 @@ describe('weekBarCells', () => {
 			{title: '', colspan: 1},
 			{title: '', colspan: 1},
 		])
+	})
+
+	it('places a task on the days it covers of a week shown without its weekend', () => {
+		// Monday the 19th to Friday the 23rd, then Monday the 26th to Friday the 30th.
+		const workdays = days.slice(0, 5)
+		const nextWorkdays = currentWeekDates(new Date(2026, 9, 27), 1).slice(0, 5)
+		const tasks = [
+			task({
+				id: 12,
+				title: 'over the weekend',
+				start_date: at(2026, 9, 23, 9),
+				end_date: at(2026, 9, 27, 9),
+				task_group: 1,
+			}),
+			task({
+				id: 13,
+				title: 'from the weekend',
+				start_date: at(2026, 9, 24, 9),
+				end_date: at(2026, 9, 26, 9),
+				task_group: 2,
+			}),
+			task({
+				id: 14,
+				title: 'weekend only',
+				start_date: at(2026, 9, 24, 9),
+				end_date: at(2026, 9, 25, 9),
+				task_group: 3,
+			}),
+		]
+		const empty = {title: '', colspan: 1}
+
+		expect(labels(1, tasks, workdays)).toEqual([empty, empty, empty, empty, {title: 'over the weekend', colspan: 1}])
+		expect(labels(1, tasks, nextWorkdays)).toEqual([{title: 'over the weekend', colspan: 2}, empty, empty, empty])
+		expect(labels(2, tasks, workdays)).toEqual([empty, empty, empty, empty, empty])
+		expect(labels(2, tasks, nextWorkdays)).toEqual([{title: 'from the weekend', colspan: 1}, empty, empty, empty, empty])
+		expect(labels(3, tasks, workdays)).toEqual([empty, empty, empty, empty, empty])
+		expect(labels(3, tasks, nextWorkdays)).toEqual([empty, empty, empty, empty, empty])
 	})
 
 	it('leaves a task without a group out of every row', () => {

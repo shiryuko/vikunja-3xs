@@ -19,6 +19,11 @@ export function isSameDay(a: Date | null | undefined, b: Date | null | undefined
 		&& a.getDate() === b.getDate()
 }
 
+export function isWeekend(date: Date): boolean {
+	const day = date.getDay()
+	return day === 0 || day === 6
+}
+
 export function isDayBetween(date: Date, start: Date, end: Date): boolean {
 	const t = startOfDay(date).getTime()
 	return t > startOfDay(start).getTime() && t < startOfDay(end).getTime()

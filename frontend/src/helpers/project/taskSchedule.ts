@@ -17,11 +17,13 @@ export type TaskDates = {
 
 export type RescheduleMove<T extends ScheduleTask = ScheduleTask> = {
 	task: T,
+	// Working days the task moves forward.
 	days: number,
 	from: TaskDates,
 	to: TaskDates,
 }
 
+// The working days a task takes, numbered without a gap: the Monday after a Friday is the next one.
 type Slot = {
 	id: number,
 	start: number,
@@ -30,6 +32,9 @@ type Slot = {
 }
 
 const DAY_MS = 86_400_000
+const WORKDAYS_PER_WEEK = 5
+// Day number 0, the 1st of January 1970, was a Thursday: three days into its week.
+const EPOCH_WEEKDAY = 3
 
 // Inclusive calendar days a task covers; the time of day is ignored.
 // A task with only one of the two dates covers that single day.
@@ -57,12 +62,42 @@ function dayNumber(date: Date): number {
 	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS
 }
 
+// The week a day number is in and its weekday there, from 0 for Monday to 6 for Sunday.
+function weekOf(day: number): {week: number, weekday: number} {
+	const week = Math.floor((day + EPOCH_WEEKDAY) / 7)
+	return {week, weekday: day + EPOCH_WEEKDAY - week * 7}
+}
+
+// The first working day on or after a day: the Monday that follows a Saturday or Sunday.
+function workdayFrom(day: number): number {
+	const {week, weekday} = weekOf(day)
+	return weekday < WORKDAYS_PER_WEEK
+		? week * WORKDAYS_PER_WEEK + weekday
+		: (week + 1) * WORKDAYS_PER_WEEK
+}
+
+// The last working day on or before a day: the Friday before a Saturday or Sunday.
+function workdayUntil(day: number): number {
+	const {week, weekday} = weekOf(day)
+	return week * WORKDAYS_PER_WEEK + Math.min(weekday, WORKDAYS_PER_WEEK - 1)
+}
+
+function dayOfWorkday(workday: number): number {
+	const week = Math.floor(workday / WORKDAYS_PER_WEEK)
+	return week * 7 + (workday - week * WORKDAYS_PER_WEEK) - EPOCH_WEEKDAY
+}
+
+// A Saturday or Sunday takes no working day, so a task that is only on a weekend has no slot.
 function slotOf(task: ScheduleTask): Slot | null {
 	const range = taskDayRange(task)
 	if (typeof task.id !== 'number' || !range || !hasTaskGroup(task)) {
 		return null
 	}
-	return {id: task.id, start: dayNumber(range.start), end: dayNumber(range.end), group: task.task_group!}
+	const start = workdayFrom(dayNumber(range.start))
+	const end = workdayUntil(dayNumber(range.end))
+	return start <= end
+		? {id: task.id, start, end, group: task.task_group!}
+		: null
 }
 
 function collides(a: Slot, b: Slot): boolean {
@@ -72,17 +107,32 @@ function collides(a: Slot, b: Slot): boolean {
 		&& b.start <= a.end
 }
 
-function shiftDate(value: string | null | undefined, days: number): Date | null {
-	const date = parseDateOrNull(value)
+// A date on another calendar day, at the same time of day.
+function onDay(date: Date | null, day: number): Date | null {
 	if (!date) {
 		return null
 	}
-	const shifted = new Date(date)
-	shifted.setDate(shifted.getDate() + days)
-	return shifted
+	const moved = new Date(date)
+	moved.setDate(moved.getDate() + day - dayNumber(date))
+	return moved
 }
 
-// Whether `task` shares a day with another task of its group.
+// The dates of a task on the working days of `slot`.
+function datesOn(task: ScheduleTask, slot: Slot): TaskDates {
+	const start = parseDateOrNull(task.start_date)
+	const end = parseDateOrNull(task.end_date)
+	const first = dayOfWorkday(slot.start)
+	const last = dayOfWorkday(slot.end)
+	// taskDayRange reads dates that are the wrong way round as the same days; they stay that way round.
+	const swapped = start !== null && end !== null && dayNumber(start) > dayNumber(end)
+
+	return {
+		start: onDay(start, swapped ? last : first),
+		end: onDay(end, swapped ? first : last),
+	}
+}
+
+// Whether `task` shares a working day with another task of its group.
 export function scheduleOverlaps(task: ScheduleTask, others: ScheduleTask[]): boolean {
 	const slot = slotOf(task)
 	if (!slot) {
@@ -108,15 +158,20 @@ export function scheduleChanged(before: ScheduleTask | undefined, after: Schedul
 		|| (before?.is_fixed ?? false) !== (after.is_fixed ?? false)
 }
 
-// Fixed tasks keep their days. Every other task is placed in start order (then id) on the first
-// days, not earlier than its own start, that are free in its group. Its length is kept.
-export function planReschedule<T extends ScheduleTask>(tasks: T[]): RescheduleMove<T>[] {
+// Fixed tasks keep their days. Every other task is placed in start order on the first working days,
+// not earlier than its own start, that are free in its group. It keeps its length in working days,
+// so a moved task can run over a weekend but never starts or ends on one.
+// Of the tasks that start on the same day, the one with the id `first` is placed first, the others by id:
+// a task that was just given that day keeps it and the tasks that had it make room.
+export function planReschedule<T extends ScheduleTask>(tasks: T[], first?: number): RescheduleMove<T>[] {
 	const entries = tasks
 		.flatMap(task => {
 			const slot = slotOf(task)
 			return slot ? [{task, slot}] : []
 		})
-		.sort((a, b) => a.slot.start - b.slot.start || a.slot.id - b.slot.id)
+		.sort((a, b) => a.slot.start - b.slot.start
+			|| Number(b.slot.id === first) - Number(a.slot.id === first)
+			|| a.slot.id - b.slot.id)
 
 	const placed = entries.filter(({task}) => task.is_fixed).map(({slot}) => slot)
 	const moves: RescheduleMove<T>[] = []
@@ -141,7 +196,7 @@ export function planReschedule<T extends ScheduleTask>(tasks: T[]): RescheduleMo
 				task,
 				days,
 				from: {start: parseDateOrNull(task.start_date), end: parseDateOrNull(task.end_date)},
-				to: {start: shiftDate(task.start_date, days), end: shiftDate(task.end_date, days)},
+				to: datesOn(task, candidate),
 			})
 		}
 	}

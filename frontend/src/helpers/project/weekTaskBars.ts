@@ -1,5 +1,5 @@
 import {hasTaskGroup, taskDayRange} from '@/helpers/project/taskSchedule'
-import {isSameDay, startOfDay} from '@/helpers/time/dateMath'
+import {startOfDay} from '@/helpers/time/dateMath'
 
 export type WeekTaskSource = {
 	id: number,
@@ -29,13 +29,10 @@ type PlacedTask = {
 	endIndex: number,
 }
 
-function indexOfDay(days: Date[], date: Date): number {
-	return days.findIndex(day => isSameDay(day, date))
-}
-
+// `days` may leave days out (a week without its weekend): a task runs from the first to the last
+// of them that it covers, and is not placed when it covers none.
 function placedTasks(days: Date[], tasks: WeekTaskSource[], group: number): PlacedTask[] {
-	const first = startOfDay(days[0]).getTime()
-	const last = startOfDay(days[days.length - 1]).getTime()
+	const times = days.map(day => startOfDay(day).getTime())
 
 	return tasks.flatMap(task => {
 		const range = taskDayRange(task)
@@ -45,13 +42,8 @@ function placedTasks(days: Date[], tasks: WeekTaskSource[], group: number): Plac
 
 		const from = range.start.getTime()
 		const to = range.end.getTime()
-		if (to < first || from > last) {
-			return []
-		}
-
-		const startIndex = indexOfDay(days, from < first ? days[0] : range.start)
-		const endIndex = indexOfDay(days, to > last ? days[days.length - 1] : range.end)
-		if (startIndex < 0 || endIndex < startIndex) {
+		const covered = times.flatMap((time, index) => time >= from && time <= to ? [index] : [])
+		if (covered.length === 0) {
 			return []
 		}
 
@@ -59,8 +51,8 @@ function placedTasks(days: Date[], tasks: WeekTaskSource[], group: number): Plac
 			id: task.id,
 			title: task.title,
 			isFixed: task.is_fixed ?? false,
-			startIndex,
-			endIndex,
+			startIndex: covered[0],
+			endIndex: covered[covered.length - 1],
 		}]
 	}).sort((a, b) => a.startIndex - b.startIndex || a.id - b.id)
 }

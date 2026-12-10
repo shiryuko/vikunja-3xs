@@ -205,7 +205,7 @@ export function updateTaskMutationOptions(optimistic = false) {
 			const previous = optimisticPrevious ?? findCachedTask(client, input.id)
 			replaceTaskEverywhere(client, task)
 			reconcileDoneBuckets(client, normalizeTask({...task, id: input.id}))
-			if (scheduleChanged(previous, task) && hasTaskGroup(task)) void detectTaskOverlaps(task.project_id)
+			if (scheduleChanged(previous, task) && hasTaskGroup(task)) void detectTaskOverlaps(task.project_id, input.id)
 		},
 		onSettled: ({id}, client) => invalidateTaskMembership(client, id),
 	})

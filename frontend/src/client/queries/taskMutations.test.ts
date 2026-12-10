@@ -155,7 +155,7 @@ describe('task mutations', () => {
 		await client.getMutationCache()
 			.build(client, updateTaskMutationOptions(optimistic))
 			.execute(moved)
-		expect(reschedule.detectTaskOverlaps).toHaveBeenCalledExactlyOnceWith(3)
+		expect(reschedule.detectTaskOverlaps).toHaveBeenCalledExactlyOnceWith(3, 1)
 	})
 
 	it('looks for overlaps when a task changes its group, but not when it leaves every group', async () => {
@@ -180,7 +180,7 @@ describe('task mutations', () => {
 		await client.getMutationCache()
 			.build(client, updateTaskMutationOptions())
 			.execute({...stored, task_group: 4})
-		expect(reschedule.detectTaskOverlaps).toHaveBeenCalledExactlyOnceWith(3)
+		expect(reschedule.detectTaskOverlaps).toHaveBeenCalledExactlyOnceWith(3, 1)
 
 		sdk.patchTasksRead.mockResolvedValue({data: stored})
 		await client.getMutationCache()

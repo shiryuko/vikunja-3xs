@@ -7,11 +7,14 @@ import {ProjectViewFactory} from '../../factories/project_view'
 
 const WEEK_VIEW_KIND = 4
 
+// The browser clock is pinned to this Monday, so the days of a test are the same weekdays whenever it runs:
+// tasks only move onto working days. It is in the past, where a session token never looks expired.
 // Noon keeps the task on the same calendar day in every timezone the browser may run in.
+const MONDAY = new Date(2026, 11, 7, 12)
+
 function day(offset = 0) {
-	const date = new Date()
+	const date = new Date(MONDAY)
 	date.setDate(date.getDate() + offset)
-	date.setHours(12, 0, 0, 0)
 	return date
 }
 
@@ -26,9 +29,10 @@ function taskPatch(page: Page, id: number) {
 }
 
 test.describe('Project View Week', () => {
-	test.beforeEach(async () => {
+	test.beforeEach(async ({page}) => {
 		await ProjectFactory.create(1)
 		await ProjectViewFactory.create(1, {id: 2, project_id: 1, view_kind: WEEK_VIEW_KIND, title: 'Week'})
+		await page.clock.setFixedTime(MONDAY)
 	})
 
 	test('Shows one row per task group with the tasks of that group', async ({authenticatedPage: page}) => {
@@ -40,6 +44,8 @@ test.describe('Project View Week', () => {
 		await page.goto('/projects/1/2')
 
 		const currentWeek = page.locator('.project-week__table').first()
+		// Monday to Friday: the weekend has no column.
+		await expect(currentWeek.locator('thead .project-week__day')).toHaveText(['7 Dec', '8 Dec', '9 Dec', '10 Dec', '11 Dec'])
 		const rows = currentWeek.locator('tbody tr')
 		await expect(rows.locator('th')).toHaveText(
 			Array.from({length: 8}, (_, index) => `G.Tareas ${index + 1}`),
@@ -77,8 +83,8 @@ test.describe('Project View Week', () => {
 	test('Proposes new dates when two tasks of one group share a day, not when they only share a user', async ({authenticatedPage: page, apiContext, userToken}) => {
 		const headers = {Authorization: `Bearer ${userToken}`}
 		const today = day().toISOString()
-		await TaskFactory.create(1, {id: 1, title: 'Task that stays', task_group: 1, start_date: today, end_date: today})
-		await TaskFactory.create(1, {id: 2, title: 'Task that moves', task_group: 2, start_date: today, end_date: today}, false)
+		await TaskFactory.create(1, {id: 1, title: 'Task that makes room', task_group: 1, start_date: today, end_date: today})
+		await TaskFactory.create(1, {id: 2, title: 'Task that joins', task_group: 2, start_date: today, end_date: today}, false)
 		await TaskAssigneeFactory.create(1, {id: 1, task_id: 1, user_id: 1})
 		await TaskAssigneeFactory.create(1, {id: 2, task_id: 2, user_id: 1}, false)
 
@@ -94,7 +100,7 @@ test.describe('Project View Week', () => {
 		await expect(page.getByLabel('Task Group')).toHaveValue('5')
 		await expect(dialog).toBeHidden()
 
-		// Same days in the same group: the later task is offered the next free day.
+		// Same days in the same group: the task that joins keeps the day, the one that had it is offered the next free day.
 		save = page.waitForResponse(response =>
 			new URL(response.url()).pathname.endsWith('/tasks/2') && response.request().method() === 'PATCH',
 		)
@@ -104,20 +110,18 @@ test.describe('Project View Week', () => {
 		await expect(dialog).toBeVisible()
 		const proposal = dialog.locator('tbody tr')
 		await expect(proposal).toHaveCount(1)
-		await expect(proposal).toContainText('Task that moves')
+		await expect(proposal).toContainText('Task that makes room')
 		await expect(proposal).toContainText('G.Tareas 1')
 
-		const move = page.waitForResponse(response =>
-			new URL(response.url()).pathname.endsWith('/tasks/2') && response.request().method() === 'PATCH',
-		)
+		const move = taskPatch(page, 1)
 		await dialog.locator('[data-cy="modalPrimary"]').click()
 		expect((await move).ok()).toBeTruthy()
 		await expect(dialog).toBeHidden()
 
-		const moved = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
 		expect(sameDay(moved.start_date, day(1))).toBe(true)
 		expect(sameDay(moved.end_date, day(1))).toBe(true)
-		const kept = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
+		const kept = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
 		expect(sameDay(kept.start_date, day())).toBe(true)
 	})
 
@@ -128,7 +132,7 @@ test.describe('Project View Week', () => {
 
 		await page.goto('/projects/1/2')
 
-		// The three days may run over into the following week, so look at the row of the group in every week.
+		// The row of the group in every week: no task of it may show up in another one either.
 		await expect(page.locator('.project-week__table tbody tr:nth-child(1) .project-week__task')).toHaveText([
 			'First of the group',
 			'Second of the group',
@@ -152,9 +156,9 @@ test.describe('Project View Week', () => {
 		await groupSelect.selectOption({label: 'G.Tareas 1'})
 		expect((await save).ok()).toBeTruthy()
 
-		// Tasks are placed in start order: the new one takes tomorrow and pushes the task that was there.
+		// The new task keeps today: the task that had it takes tomorrow and pushes the one that was there.
 		const proposal = dialog.locator('tbody tr')
-		await expect(proposal).toContainText(['Newly assigned', 'Taken tomorrow'])
+		await expect(proposal).toContainText(['Taken today', 'Taken tomorrow'])
 		await expect(proposal).toHaveCount(2)
 
 		// Cancelling writes nothing: the task stays in the group on its own days.
@@ -177,18 +181,54 @@ test.describe('Project View Week', () => {
 		expect((await save).ok()).toBeTruthy()
 		await expect(dialog).toBeVisible()
 
-		const move = taskPatch(page, 3)
+		// The moves are written one after the other; the task that was there tomorrow is the last one.
+		const move = taskPatch(page, 2)
 		await dialog.locator('[data-cy="modalPrimary"]').click()
 		expect((await move).ok()).toBeTruthy()
 		await expect(dialog).toBeHidden()
 
 		stored = await (await apiContext.get('/api/v2/tasks/3', {headers})).json()
-		expect(sameDay(stored.start_date, day(1))).toBe(true)
-		expect(sameDay(stored.end_date, day(1))).toBe(true)
+		expect(sameDay(stored.start_date, day())).toBe(true)
+		expect(sameDay(stored.end_date, day())).toBe(true)
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
+		expect(sameDay(moved.start_date, day(1))).toBe(true)
 		const pushed = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
 		expect(sameDay(pushed.start_date, day(2))).toBe(true)
-		const kept = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
-		expect(sameDay(kept.start_date, day())).toBe(true)
+	})
+
+	test('A task assigned to a group keeps its start day and the tasks from that day on make room', async ({authenticatedPage: page, apiContext, userToken}) => {
+		const headers = {Authorization: `Bearer ${userToken}`}
+		// Wednesday and Thursday are taken by one task, Friday by another; the new task is on Wednesday.
+		await TaskFactory.create(1, {id: 1, title: 'Two days', task_group: 1, start_date: day(2).toISOString(), end_date: day(3).toISOString()})
+		await TaskFactory.create(1, {id: 2, title: 'Friday', task_group: 1, start_date: day(4).toISOString(), end_date: day(4).toISOString()}, false)
+		await TaskFactory.create(1, {id: 3, title: 'New', start_date: day(2).toISOString(), end_date: day(2).toISOString()}, false)
+
+		await page.goto('/tasks/3')
+		const dialog = page.locator('dialog[open]').filter({hasText: 'Overlapping tasks'})
+		await page.getByRole('button', {name: 'Assign to Task Group'}).click()
+		const save = taskPatch(page, 3)
+		await page.getByLabel('Task Group').selectOption({label: 'G.Tareas 1'})
+		expect((await save).ok()).toBeTruthy()
+
+		const proposal = dialog.locator('tbody tr')
+		await expect(proposal).toContainText(['Two days', 'Friday'])
+		await expect(proposal).toHaveCount(2)
+		const move = taskPatch(page, 2)
+		await dialog.locator('[data-cy="modalPrimary"]').click()
+		expect((await move).ok()).toBeTruthy()
+		await expect(dialog).toBeHidden()
+
+		const added = await (await apiContext.get('/api/v2/tasks/3', {headers})).json()
+		expect(sameDay(added.start_date, day(2))).toBe(true)
+		const twoDays = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
+		expect(sameDay(twoDays.start_date, day(3))).toBe(true)
+		expect(sameDay(twoDays.end_date, day(4))).toBe(true)
+		// Friday is taken now, so its task goes to the Monday after the weekend.
+		const friday = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
+		expect(sameDay(friday.start_date, day(7))).toBe(true)
+
+		await page.goto('/projects/1/2')
+		await expect(page.locator('.project-week__table tbody tr:nth-child(1) .project-week__task')).toHaveText(['New', 'Two days', 'Friday'])
 	})
 
 	test('Changing the group of a task opened from the Week view asks, then shows it on its new row and day', async ({authenticatedPage: page, apiContext, userToken}) => {
@@ -209,8 +249,8 @@ test.describe('Project View Week', () => {
 		expect((await save).ok()).toBeTruthy()
 
 		const dialog = page.locator('dialog[open]').filter({hasText: 'Overlapping tasks'})
-		await expect(dialog.locator('tbody tr')).toContainText(['Coming from another group'])
-		const move = taskPatch(page, 2)
+		await expect(dialog.locator('tbody tr')).toContainText(['Already in the group'])
+		const move = taskPatch(page, 1)
 		await dialog.locator('[data-cy="modalPrimary"]').click()
 		expect((await move).ok()).toBeTruthy()
 		await expect(dialog).toBeHidden()
@@ -218,12 +258,15 @@ test.describe('Project View Week', () => {
 		await taskModal.locator('.modal-container > .close').click()
 		await expect(taskModal).toBeHidden()
 
-		// Without reloading: both tasks on the row of the group, one after the other, and none left behind.
-		await expect(firstGroup).toHaveText(['Already in the group', 'Coming from another group'])
+		// Without reloading: both tasks on the row of the group, the new one first, and none left behind.
+		await expect(firstGroup).toHaveText(['Coming from another group', 'Already in the group'])
 		await expect(secondGroup).toHaveCount(0)
 
-		const moved = await (await apiContext.get('/api/v2/tasks/2', {headers: {Authorization: `Bearer ${userToken}`}})).json()
-		expect(moved.task_group).toBe(1)
+		const headers = {Authorization: `Bearer ${userToken}`}
+		const joined = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
+		expect(joined.task_group).toBe(1)
+		expect(sameDay(joined.start_date, day())).toBe(true)
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
 		expect(sameDay(moved.start_date, day(1))).toBe(true)
 	})
 
@@ -263,9 +306,38 @@ test.describe('Project View Week', () => {
 		expect(fixed.task_group).toBe(1)
 		expect(sameDay(fixed.start_date, day(1))).toBe(true)
 		expect(sameDay(fixed.end_date, day(2))).toBe(true)
+		// Its three working days from Thursday run over the weekend to the Monday after it.
 		const moved = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
 		expect(sameDay(moved.start_date, day(3))).toBe(true)
-		expect(sameDay(moved.end_date, day(5))).toBe(true)
+		expect(sameDay(moved.end_date, day(7))).toBe(true)
+	})
+
+	test('Moves a task that overlaps on a Friday to the Monday after the weekend', async ({authenticatedPage: page, apiContext, userToken}) => {
+		const friday = day(4).toISOString()
+		await TaskFactory.create(1, {id: 1, title: 'Moves to Monday', task_group: 1, start_date: friday, end_date: friday})
+		await TaskFactory.create(1, {id: 2, title: 'Stays on Friday', task_group: 2, start_date: friday, end_date: friday}, false)
+
+		await page.goto('/tasks/2')
+		const dialog = page.locator('dialog[open]').filter({hasText: 'Overlapping tasks'})
+		const save = taskPatch(page, 2)
+		await page.getByLabel('Task Group').selectOption({label: 'G.Tareas 1'})
+		expect((await save).ok()).toBeTruthy()
+
+		await expect(dialog.locator('tbody tr')).toContainText(['Moves to Monday'])
+		const move = taskPatch(page, 1)
+		await dialog.locator('[data-cy="modalPrimary"]').click()
+		expect((await move).ok()).toBeTruthy()
+		await expect(dialog).toBeHidden()
+
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers: {Authorization: `Bearer ${userToken}`}})).json()
+		expect(sameDay(moved.start_date, day(7))).toBe(true)
+		expect(sameDay(moved.end_date, day(7))).toBe(true)
+
+		// The Friday closes the current week and the Monday opens the following one.
+		await page.goto('/projects/1/2')
+		const firstGroup = page.locator('.project-week__table').locator('tbody tr:nth-child(1)')
+		await expect(firstGroup.nth(0).locator('td').last()).toHaveText('Stays on Friday')
+		await expect(firstGroup.nth(1).locator('td').first()).toHaveText('Moves to Monday')
 	})
 
 	test('Fixing a task on days it shares asks to move the other task, unless that one is fixed too', async ({authenticatedPage: page, apiContext, userToken}) => {
@@ -352,13 +424,17 @@ test.describe('Project View Week', () => {
 		await popup.locator('.datepicker__quick-select-date').filter({hasText: 'Tomorrow'}).press('Enter')
 		expect((await save).ok()).toBeTruthy()
 
-		await expect(dialog.locator('tbody tr')).toContainText(['Gets a date'])
-		const move = taskPatch(page, 2)
+		// The task that was given the day keeps it; the one that had it moves on.
+		await expect(dialog.locator('tbody tr')).toContainText(['Taken tomorrow'])
+		const move = taskPatch(page, 1)
 		await dialog.locator('[data-cy="modalPrimary"]').click()
 		expect((await move).ok()).toBeTruthy()
 		await expect(dialog).toBeHidden()
 
-		const moved = await (await apiContext.get('/api/v2/tasks/2', {headers: {Authorization: `Bearer ${userToken}`}})).json()
+		const headers = {Authorization: `Bearer ${userToken}`}
+		const moved = await (await apiContext.get('/api/v2/tasks/1', {headers})).json()
 		expect(sameDay(moved.start_date, day(2))).toBe(true)
+		const kept = await (await apiContext.get('/api/v2/tasks/2', {headers})).json()
+		expect(sameDay(kept.start_date, day(1))).toBe(true)
 	})
 })

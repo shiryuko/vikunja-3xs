@@ -104,7 +104,7 @@ import {allTasksQuery} from '@/client/queries/tasks'
 import {TASK_GROUPS} from '@/constants/taskGroups'
 import {weekBarCells, type WeekBarCell} from '@/helpers/project/weekTaskBars'
 import {weekDates} from '@/helpers/time/calendarGrid'
-import {isSameDay, startOfDay} from '@/helpers/time/dateMath'
+import {isSameDay, isWeekend, startOfDay} from '@/helpers/time/dateMath'
 import {formatDate} from '@/helpers/time/formatDate'
 
 type WeekDay = {
@@ -155,7 +155,8 @@ const weeks = computed(() => {
 	const weekStart = authStore.settings.week_start ?? 0
 
 	return Array.from({length: WEEK_COUNT}, (_, offset) => {
-		const days = weekDates(now.value, weekStart, offset).map(date => ({
+		// Tasks are planned on working days only, so the week is shown without its weekend.
+		const days = weekDates(now.value, weekStart, offset).filter(date => !isWeekend(date)).map(date => ({
 			date,
 			key: `${locale.value}-${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
 			label: formatDate(date, 'D MMM'),
@@ -229,9 +230,9 @@ function dayShares(cell: WeekBarCell, days: WeekDay[]) {
 	border-block-start: 1px solid var(--grey-200);
 	border-inline-start: 1px solid var(--grey-200);
 	// A fixed layout keeps the day columns equally wide, so each day of a cell spanning several of them
-	// is an equal share of it. The minimum is the group column plus seven days.
+	// is an equal share of it. The minimum is the group column plus the five days.
 	table-layout: fixed;
-	min-inline-size: calc(10rem + 7 * 5.5rem);
+	min-inline-size: calc(10rem + 5 * 5.5rem);
 	inline-size: 100%;
 	font-size: .875rem;
 
